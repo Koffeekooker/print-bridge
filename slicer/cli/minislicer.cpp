@@ -17,6 +17,8 @@
 #include "cli_config.hpp"
 
 #include <boost/log/trivial.hpp>
+#include <tbb/global_control.h>
+#include <memory>
 #include <chrono>
 #include <clocale>
 #include <cstdio>
@@ -83,7 +85,7 @@ static Model load_stl_model(const std::string &input_file)
 
 static int usage()
 {
-    std::cerr << "usage: minislicer --printer P.json --process Q.json --filament F.json [--set key=value ...] -o OUT.gcode MODEL.stl\n"
+    std::cerr << "usage: minislicer --printer P.json --process Q.json --filament F.json [--set key=value ...] [--threads N] -o OUT.gcode MODEL.stl\n"
                  "       minislicer --config-from-gcode FILE.gcode -o OUT.gcode MODEL.stl   (test: Orca's final settings)\n";
     return 2;
 }
@@ -93,7 +95,7 @@ int main(int argc, char **argv)
     std::setlocale(LC_ALL, "C");
     std::string cfg_gcode, out, stl, printer_file, process_file, filament_file;
     std::vector<std::pair<std::string, std::string>> overrides;
-    int loglevel = 1;
+    int loglevel = 1, threads = 0;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--config-from-gcode" && i + 1 < argc) cfg_gcode = argv[++i];
@@ -108,6 +110,7 @@ int main(int argc, char **argv)
         }
         else if ((a == "-o" || a == "--output") && i + 1 < argc) out = argv[++i];
         else if (a == "--loglevel" && i + 1 < argc) loglevel = std::stoi(argv[++i]);
+        else if (a == "--threads" && i + 1 < argc) threads = std::stoi(argv[++i]);
         else if (!a.empty() && a[0] != '-') stl = a;
         else return usage();
     }
@@ -115,6 +118,9 @@ int main(int argc, char **argv)
     if ((cfg_gcode.empty() && !from_profiles) || out.empty() || stl.empty())
         return usage();
     set_logging_level(loglevel);
+    std::unique_ptr<tbb::global_control> thread_limit;
+    if (threads > 0)
+        thread_limit = std::make_unique<tbb::global_control>(tbb::global_control::max_allowed_parallelism, size_t(threads));
 
     try {
         auto t0 = std::chrono::steady_clock::now();
