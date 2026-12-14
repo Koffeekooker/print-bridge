@@ -178,11 +178,12 @@
   <!-- ===== Sheet: checks (overhangs, thin walls) ===== -->
   <div class="sheet" id="sheetCheck">
     <h3>Mesh-Fehler</h3>
-    <div class="row"><button class="chip" id="tglErrors">Markieren</button></div>
+    <div class="row"><button class="chip" id="tglErrors">Markieren</button><button class="chip" id="btnRepair">Reparieren</button></div>
     <p class="hint"><span style="color:#ff2d2d">■</span> Loch (offene Kante) ·
       <span style="color:#ff3df5">■</span> non-manifold ·
       <span style="color:#ffe11a">■</span> verdrehte Fläche ·
-      <span style="color:#22e5ff">●</span> Dreieck ohne Fläche<br><b id="meshInfo"></b></p>
+      <span style="color:#22e5ff">●</span> Dreieck ohne Fläche<br><b id="meshInfo"></b><br>
+      „Reparieren“ ändert nur die Anzeige hier – die Originaldatei bleibt. Ergebnis mit „Als STL speichern“ (Ansicht) sichern.</p>
     <h3 style="margin-top:14px">Überhänge</h3>
     <div class="row">
       <button class="chip" id="tglOver">Anzeigen</button>
