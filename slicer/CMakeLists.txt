@@ -76,8 +76,8 @@ add_subdirectory(${ORCA}/deps_src/libnest2d deps_src/libnest2d)
 target_link_libraries(libslic3r PUBLIC libnest2d)
 
 # Command line front end
-add_executable(minislicer cli/minislicer.cpp)
+add_executable(minislicer cli/minislicer.cpp cli/cli_config.cpp)
 target_link_libraries(minislicer PRIVATE libslic3r)
 if (APPLE)
-    target_link_options(minislicer PRIVATE -Wl,-dead_strip)
+    target_link_options(minislicer PRIVATE -Wl,-dead_strip -Wl,-map,${CMAKE_CURRENT_BINARY_DIR}/minislicer.map)
 endif ()

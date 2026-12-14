@@ -12,6 +12,8 @@
 #include "libslic3r/Utils.hpp"
 #include "libslic3r/Arrange.hpp"
 #include "libslic3r/ModelArrange.hpp"
+#include "libslic3r/Preset.hpp"
+#include "cli_config.hpp"
 
 #include <boost/log/trivial.hpp>
 #include <chrono>
@@ -66,35 +68,61 @@ static void place_on_bed(Model &model, const DynamicPrintConfig &config)
 
 static int usage()
 {
-    std::cerr << "usage: minislicer --config-from-gcode FILE.gcode -o OUT.gcode MODEL.stl\n";
+    std::cerr << "usage: minislicer --printer P.json --process Q.json --filament F.json [--set key=value ...] -o OUT.gcode MODEL.stl\n"
+                 "       minislicer --config-from-gcode FILE.gcode -o OUT.gcode MODEL.stl   (test: Orca's final settings)\n";
     return 2;
 }
 
 int main(int argc, char **argv)
 {
     std::setlocale(LC_ALL, "C");
-    std::string cfg_gcode, out, stl;
+    std::string cfg_gcode, out, stl, printer_file, process_file, filament_file;
+    std::vector<std::pair<std::string, std::string>> overrides;
     int loglevel = 1;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--config-from-gcode" && i + 1 < argc) cfg_gcode = argv[++i];
+        else if (a == "--printer" && i + 1 < argc) printer_file = argv[++i];
+        else if (a == "--process" && i + 1 < argc) process_file = argv[++i];
+        else if (a == "--filament" && i + 1 < argc) filament_file = argv[++i];
+        else if (a == "--set" && i + 1 < argc) {
+            std::string kv = argv[++i];
+            size_t eq = kv.find('=');
+            if (eq == std::string::npos) return usage();
+            overrides.emplace_back(kv.substr(0, eq), kv.substr(eq + 1));
+        }
         else if ((a == "-o" || a == "--output") && i + 1 < argc) out = argv[++i];
         else if (a == "--loglevel" && i + 1 < argc) loglevel = std::stoi(argv[++i]);
         else if (!a.empty() && a[0] != '-') stl = a;
         else return usage();
     }
-    if (cfg_gcode.empty() || out.empty() || stl.empty())
+    bool from_profiles = !printer_file.empty() && !process_file.empty() && !filament_file.empty();
+    if ((cfg_gcode.empty() && !from_profiles) || out.empty() || stl.empty())
         return usage();
     set_logging_level(loglevel);
 
     try {
         auto t0 = std::chrono::steady_clock::now();
         DynamicPrintConfig config;
-        config.apply(FullPrintConfig::defaults());
-        ConfigSubstitutions subs = config.load_from_gcode_file(cfg_gcode, ForwardCompatibilitySubstitutionRule::Enable);
-        for (const ConfigSubstitution &s : subs)
-            std::cerr << "config substitution: " << s.opt_def->opt_key << " = " << s.old_value << "\n";
-        config.normalize_fdm();
+        if (from_profiles) {
+            DynamicPrintConfig cli_options;
+            for (const auto &[key, value] : overrides) {
+                ConfigSubstitutionContext ctx(ForwardCompatibilitySubstitutionRule::Disable);
+                if (!print_config_def.has(key))
+                    throw Slic3r::RuntimeError("unknown setting " + key);
+                cli_options.set_deserialize(key, value, ctx);
+            }
+            DynamicPrintConfig m_print_config = minislicer::assemble_config(minislicer::load_config_file(printer_file),
+                                                                            minislicer::load_config_file(process_file),
+                                                                            minislicer::load_config_file(filament_file), cli_options);
+            config = minislicer::plate_config(m_print_config, cli_options);
+        } else {
+            config.apply(FullPrintConfig::defaults());
+            ConfigSubstitutions subs = config.load_from_gcode_file(cfg_gcode, ForwardCompatibilitySubstitutionRule::Enable);
+            for (const ConfigSubstitution &s : subs)
+                std::cerr << "config substitution: " << s.opt_def->opt_key << " = " << s.old_value << "\n";
+            config.normalize_fdm();
+        }
 
         Model model = Model::read_from_file(stl, nullptr, nullptr, LoadStrategy::AddDefaultInstances);
         if (model.objects.size() != 1)

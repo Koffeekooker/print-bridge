@@ -1,0 +1,10 @@
+# Presets shipped with the Mini-Slicer (type | Orca preset name), version 1: Prusa CORE One 0.4
+machine  | Prusa CORE One 0.4 nozzle
+process  | 0.20mm STRUCTURAL @CORE One 0.4
+process  | 0.20mm SPEED @CORE One 0.4
+filament | Generic PLA @Prusa CORE One
+filament | Generic PLA Silk @Prusa CORE One
+filament | Generic PETG @Prusa CORE One
+filament | Generic ABS @Prusa CORE One
+filament | Generic ASA @Prusa CORE One
+filament | Generic TPU @Prusa CORE One
