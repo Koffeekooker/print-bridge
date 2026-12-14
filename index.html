@@ -138,7 +138,20 @@
     #toast { position: fixed; left: 50%; bottom: calc(var(--safe-b) + 80px); transform: translateX(-50%);
       background: #000c; padding: 8px 14px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 9; }
     #toast.show { opacity: 1; }
-    #busy { position: fixed; inset: 0; display: none; place-items: center; background: #0008; z-index: 10; font-weight: 600; }
+    /* progress card and dialog */
+    #busy, #dialog { position: fixed; inset: 0; display: none; place-items: center; background: #0009; z-index: 30; padding: 24px; }
+    #busy.show, #dialog.show { display: grid; }
+    #busy .card, #dialog .card { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px;
+      padding: 20px 22px; min-width: 240px; max-width: 360px; box-shadow: 0 10px 40px #0007; }
+    #busy .card { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; font-weight: 600; }
+    #busy .spin { width: 34px; height: 34px; border-radius: 50%; border: 4px solid var(--line); border-top-color: var(--accent);
+      animation: spin .9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #busy .bar { width: 100%; height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; display: none; }
+    #busy .bar.on { display: block; }
+    #busy .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+    #dialog p { color: var(--muted); font-size: 14px; margin: 8px 0 14px; }
+    #dialog .row { justify-content: flex-end; margin: 0; }
 
     /* ---------- Tabs inside a sheet ---------- */
     .tabs { display: flex; gap: 4px; margin: -4px 0 12px; background: var(--panel2); border-radius: 12px; padding: 4px; }
@@ -209,7 +222,7 @@
     <div>
       <b>STL, 3MF, OBJ oder STEP öffnen</b>
       Datei wählen, oder in einer anderen App<br>„Teilen“ → „<span class="appname">STL Viewer</span>“ antippen.<br>
-      Alles bleibt auf dem Handy.
+      Alles bleibt lokal.
       <br><button class="big" id="btnOpenBig">Datei öffnen</button>
       <div id="emptyRecent"></div>
     </div>
@@ -400,7 +413,19 @@
   </div>
 
   <div id="toast"></div>
-  <div id="busy">Lade Modell …</div>
+  <!-- Progress card for longer jobs (loading, repair, wall thickness, slicing …) -->
+  <div id="busy"><div class="card">
+    <div class="spin"></div>
+    <div id="busyText">Lade Modell …</div>
+    <div class="bar"><i id="busyBar"></i></div>
+  </div></div>
+
+  <!-- Question before an unsaved, changed model is replaced -->
+  <div id="dialog"><div class="card">
+    <b id="dlgTitle"></b>
+    <p id="dlgText"></p>
+    <div class="row" id="dlgButtons"></div>
+  </div></div>
 
   <script type="module" src="app.js"></script>
 </body>

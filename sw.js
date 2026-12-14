@@ -7,9 +7,9 @@
 //  its own PREFIX. (publish-print-bridge.sh sets PREFIX and VERSION.)
 // =====================================================================
 const PREFIX = 'printbridge';
-const VERSION = PREFIX + '-v12-f950ea36';   // set by publish-print-bridge.sh
+const VERSION = PREFIX + '-v13-124ba176';   // set by publish-print-bridge.sh
 const SHARED = PREFIX + '-shared';       // inbox for files shared from other apps
-const APP_FILES = ['./', './index.html', './app.js', './manifest.webmanifest',
+const APP_FILES = ['./', './index.html', './app.js', './repair-worker.js', './manifest.webmanifest',
                    './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
                    // OpenCascade for STEP/IGES (7.6 MB, cached once so it also works offline)
                    './vendor/occt/occt-import-js.js', './vendor/occt/occt-import-js-worker.js', './vendor/occt/occt-import-js.wasm'];
