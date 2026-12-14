@@ -10,6 +10,7 @@
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/GCode/GCodeProcessor.hpp"
 #include "libslic3r/Utils.hpp"
+#include "libslic3r/Format/STL.hpp"
 #include "libslic3r/Arrange.hpp"
 #include "libslic3r/ModelArrange.hpp"
 #include "libslic3r/Preset.hpp"
@@ -64,6 +65,20 @@ static void place_on_bed(Model &model, const DynamicPrintConfig &config)
     }
     for (ModelObject *mo : model.objects)
         mo->ensure_on_bed();
+}
+
+// Model::read_from_file() for an .stl, without the other formats (3MF, AMF, OBJ, ...).
+static Model load_stl_model(const std::string &input_file)
+{
+    Model model;
+    if (!load_stl(input_file.c_str(), &model, nullptr, nullptr))
+        throw Slic3r::RuntimeError("Loading of a model file failed.");
+    if (model.objects.empty())
+        throw Slic3r::RuntimeError("The supplied file couldn't be read because it's empty.");
+    for (ModelObject *o : model.objects)
+        o->input_file = input_file;
+    model.add_default_instances();
+    return model;
 }
 
 static int usage()
@@ -124,7 +139,7 @@ int main(int argc, char **argv)
             config.normalize_fdm();
         }
 
-        Model model = Model::read_from_file(stl, nullptr, nullptr, LoadStrategy::AddDefaultInstances);
+        Model model = load_stl_model(stl);
         if (model.objects.size() != 1)
             throw Slic3r::RuntimeError("expected exactly one object");
         ModelObject *obj = model.objects.front();

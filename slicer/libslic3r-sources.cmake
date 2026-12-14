@@ -1,8 +1,6 @@
-# libslic3r sources kept for the Mini-Slicer (generated from OrcaSlicer 2.5.3 src/libslic3r/CMakeLists.txt, then edited)
+# libslic3r sources linked into the Mini-Slicer (from OrcaSlicer 2.5.3 src/libslic3r/CMakeLists.txt; files the linker never used are left out)
 set(MINISLICER_LIBSLIC3R_SOURCES
-    AABBMesh.cpp
     Algorithm/LineSplit.cpp
-    ../slic3r/Utils/ColorSpaceConvert.cpp
     Algorithm/RegionExpansion.cpp
     AppConfig.cpp
     Arachne/BeadingStrategy/BeadingStrategy.cpp
@@ -20,7 +18,6 @@ set(MINISLICER_LIBSLIC3R_SOURCES
     Arachne/WallToolPaths.cpp
     ArcFitter.cpp
     Arrange.cpp
-    BlacklistedLibraryCheck.cpp
     BoundingBox.cpp
     BridgeDetector.cpp
     BeltBrim.cpp
@@ -34,21 +31,17 @@ set(MINISLICER_LIBSLIC3R_SOURCES
     Circle.cpp
     ClipperUtils.cpp
     ClipperZUtils.cpp
-    Color.cpp
     Config.cpp
     ConnectedBodies.cpp
     ContourZ.cpp
     CustomGCode.cpp
-    CutUtils.cpp
     EdgeGrid.cpp
     ElephantFootCompensation.cpp
     ExclusionVolumeGeometry.cpp
     ExPolygon.cpp
-    ExPolygonsIndex.cpp
     Extruder.cpp
     ExtrusionEntityCollection.cpp
     ExtrusionEntity.cpp
-    ExtrusionSimulator.cpp
     FaceDetector.cpp
     Feature/Interlocking/InterlockingGenerator.cpp
     Feature/Interlocking/VoxelUtils.cpp
@@ -77,8 +70,6 @@ set(MINISLICER_LIBSLIC3R_SOURCES
     FilamentMixer.cpp
     ColorDecomposeRecipe.cpp
     Flow.cpp
-    FlushVolCalc.cpp
-    Format/AssembleList.cpp
     Format/STL.cpp
     GCode/AdaptivePAInterpolator.cpp
     GCode/AdaptivePAProcessor.cpp
@@ -95,7 +86,6 @@ set(MINISLICER_LIBSLIC3R_SOURCES
     GCode.cpp
     GCode/FanMover.cpp
     GCode/GCodeProcessor.cpp
-    GCode/GCodeStatistics.cpp
     GCode/ElegooGCodeProcessorHelper.cpp
     GCode/PchipInterpolatorHelper.cpp
     GCode/PressureEqualizer.cpp
@@ -116,7 +106,6 @@ set(MINISLICER_LIBSLIC3R_SOURCES
     GCode/WipeTower.cpp
     GCode/WipeTowerEstimate.cpp
     GCodeWriter.cpp
-    Geometry/ArcWelder.cpp
     Geometry/Circle.cpp
     Geometry/ConvexHull.cpp
     Geometry.cpp
@@ -125,18 +114,14 @@ set(MINISLICER_LIBSLIC3R_SOURCES
     Geometry/VoronoiOffset.cpp
     Geometry/VoronoiUtilsCgal.cpp
     Geometry/VoronoiUtils.cpp
-    IMEXArrange.cpp
     IMEXHelpers.cpp
     IMEXZones.cpp
     InstanceLock.cpp
     Layer.cpp
     LayerRegion.cpp
-    LayOnFace.cpp
     libslic3r.cpp
     Line.cpp
     LocalesUtils.cpp
-    Measure.cpp
-    MinAreaBoundingBox.cpp
     MinimumSpanningTree.cpp
     miniz_extension.cpp
     ModelArrange.cpp
@@ -146,16 +131,11 @@ set(MINISLICER_LIBSLIC3R_SOURCES
     MutablePolygon.cpp
     NormalUtils.cpp
     ObjectID.cpp
-    Orient.cpp
     ParameterUtils.cpp
-    pchheader.cpp
     PerimeterGenerator.cpp
     PlaceholderParser.cpp
-    Platform.cpp
-    PNGReadWrite.cpp
     Point.cpp
     Polygon.cpp
-    PolygonTrimmer.cpp
     Polyline.cpp
     PresetBundle.cpp
     PresetCacheFormat.cpp
@@ -170,12 +150,8 @@ set(MINISLICER_LIBSLIC3R_SOURCES
     PrintObject.cpp
     PrintObjectSlice.cpp
     PrintRegion.cpp
-    ProjectTask.cpp
-    QuadricEdgeCollapse.cpp
-    Semver.cpp
     ShortEdgeCollapse.cpp
     ShortestPath.cpp
-    SlicesToTriangleMesh.cpp
     SlicingAdaptive.cpp
     Slicing.cpp
     Support/BeltFloorContext.cpp
@@ -191,31 +167,23 @@ set(MINISLICER_LIBSLIC3R_SOURCES
     Tesselate.cpp
     Thread.cpp
     Time.cpp
-    Timer.cpp
     TriangleMesh.cpp
-    TriangleMeshDeal.cpp
     TriangleMeshSlicer.cpp
     TriangleSelector.cpp
     TriangleSetSampling.cpp
-    TriangulateWall.cpp
     utils.cpp
     VariableWidth.cpp
-    Zipper.cpp
     FilamentGroup.cpp
     FilamentGroupUtils.cpp
     MultiNozzleUtils.cpp
     GCode/ToolOrderUtils.cpp
     FlushVolPredictor.cpp
-    IntersectionPoints.cpp
     Triangulation.cpp
-    TryCatchSignal.cpp
     Format/3mf.cpp
     Format/AMF.cpp
     Format/bbs_3mf.cpp
     Format/OBJ.cpp
     Format/objparser.cpp
-    Format/ZipperArchiveImport.cpp
-    NSVGUtils.cpp
     Feature/FuzzySkin/FuzzySkin.cpp
     SLA/IndexedMesh.cpp
 )
