@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#14171c">
+  <title>Print Bridge</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <style>
+    /* ---------- Dark theme, large touch targets ---------- */
+    :root {
+      --bg: #14171c; --panel: #1e232b; --panel2: #262c36; --line: #343b47;
+      --text: #e8ebef; --muted: #9aa3b0; --accent: #3fa9f5; --ok: #3ecf7a; --bad: #ff5a5a;
+      --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+      font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+    button { font: inherit; color: inherit; }
+
+    #view { position: fixed; inset: 0; touch-action: none; }
+    #view canvas { display: block; width: 100%; height: 100%; }
+
+    #top { position: fixed; left: 0; right: 0; top: 0; padding: calc(var(--safe-t) + 8px) 12px 8px;
+      display: flex; align-items: center; gap: 10px; background: linear-gradient(var(--bg) 40%, transparent); pointer-events: none; }
+    #top > * { pointer-events: auto; }
+    #fileName { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #fileName small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+    .iconbtn { width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--line);
+      background: var(--panel); display: grid; place-items: center; font-size: 20px; }
+
+    #dims { position: fixed; left: 12px; top: calc(var(--safe-t) + 62px); padding: 6px 10px;
+      background: rgba(30,35,43,.85); border: 1px solid var(--line); border-radius: 10px;
+      font: 600 13px/1.3 ui-monospace, Menlo, monospace; display: none; }
+    #dims .ok { color: var(--ok); font: 400 12px system-ui, sans-serif; }
+    #dims .bad { color: var(--bad); font: 400 12px system-ui, sans-serif; }
+
+    #bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-around;
+      padding: 6px 4px calc(var(--safe-b) + 6px); background: var(--panel); border-top: 1px solid var(--line); z-index: 5; }
+    #bar button { flex: 1; background: none; border: 0; padding: 6px 0; display: flex; flex-direction: column;
+      align-items: center; gap: 2px; font-size: 12px; color: var(--muted); }
+    #bar button span { font-size: 22px; line-height: 1; }
+    #bar button.on { color: var(--accent); }
+    #bar button:disabled { opacity: .35; }
+
+    .sheet { position: fixed; left: 0; right: 0; bottom: calc(var(--safe-b) + 62px); max-height: 70vh; overflow: auto;
+      background: var(--panel); border-top: 1px solid var(--line); border-radius: 16px 16px 0 0;
+      padding: 14px 14px 16px; transform: translateY(110%); transition: transform .2s ease; z-index: 4; }
+    .sheet.open { transform: none; }
+    .sheet h3 { margin: 0 0 10px; font-size: 15px; color: var(--muted); font-weight: 600; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+    .chip { padding: 9px 13px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); }
+    .chip.on { border-color: var(--accent); color: var(--accent); }
+    .chip.warn { border-color: var(--bad); color: var(--bad); }
+    .big2 { flex: 1; padding: 12px; font-weight: 700; font-size: 16px; }
+    select, input.txt { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+      border-radius: 10px; padding: 9px; font: inherit; }
+    select.wide, input.txt { width: 100%; }
+    .lbl { color: var(--muted); font-size: 13px; min-width: 52px; }
+    .hint { color: var(--muted); font-size: 12.5px; margin: 6px 0 0; }
+    table.kv { width: 100%; border-collapse: collapse; font-size: 14px; }
+    table.kv td { padding: 5px 0; border-bottom: 1px solid var(--line); }
+    table.kv td:last-child { text-align: right; font-family: ui-monospace, Menlo, monospace; }
+
+    #empty { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 30px;
+      color: var(--muted); pointer-events: none; }
+    #empty b { color: var(--text); font-size: 18px; display: block; margin-bottom: 6px; }
+    #empty .big { pointer-events: auto; margin-top: 16px; padding: 13px 22px; border-radius: 12px; border: 0;
+      background: var(--accent); color: #0b1620; font-weight: 700; font-size: 16px; }
+    #toast { position: fixed; left: 50%; bottom: calc(var(--safe-b) + 80px); transform: translateX(-50%);
+      background: #000c; padding: 8px 14px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s;
+      pointer-events: none; z-index: 9; max-width: 90vw; text-align: center; }
+    #toast.show { opacity: 1; }
+    #busy { position: fixed; inset: 0; display: none; place-items: center; background: #0008; z-index: 10; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div id="view"></div>
+
+  <div id="top">
+    <div id="fileName">Print Bridge<small>Slicen auf dem Mac, drucken vom Handy</small></div>
+    <button class="iconbtn" id="btnFit" title="Einpassen">⤢</button>
+  </div>
+  <div id="dims"></div>
+
+  <div id="empty">
+    <div>
+      <b>Modell zum Drucken öffnen</b>
+      STL, 3MF oder OBJ wählen – oder in einer<br>anderen App „Teilen“ → „Print Bridge“.
+      <br><button class="big" id="btnOpenBig">Datei öffnen</button>
+    </div>
+  </div>
+  <input type="file" id="fileInput" accept=".stl,.3mf,.obj,model/stl,model/3mf,application/sla" hidden>
+
+  <!-- ===== Sheet: orientation ===== -->
+  <div class="sheet" id="sheetOrient">
+    <h3>Ausrichten</h3>
+    <div class="row">
+      <button class="chip" id="btnLayFlat">Fläche aufs Bett</button>
+      <button class="chip" data-rot="x">X +90°</button>
+      <button class="chip" data-rot="y">Y +90°</button>
+      <button class="chip" data-rot="z">Z +90°</button>
+      <button class="chip" id="btnResetRot">Zurücksetzen</button>
+    </div>
+    <p class="hint">„Fläche aufs Bett“: Drahtgitter erscheint, dann die Fläche antippen, die unten liegen soll.</p>
+    <h3 style="margin-top:12px">Ansicht</h3>
+    <div class="row">
+      <button class="chip" data-view="iso">Iso</button>
+      <button class="chip" data-view="front">Vorne</button>
+      <button class="chip" data-view="top">Oben</button>
+      <button class="chip" data-view="bottom">Unten</button>
+    </div>
+  </div>
+
+  <!-- ===== Sheet: slice on the Mac and send to a printer ===== -->
+  <div class="sheet" id="sheetPrint">
+    <div id="printSetup" style="display:none">
+      <h3>Mit dem Mac verbinden</h3>
+      <div class="row"><input class="txt" id="slUrl" placeholder="https://192.168.178.XX:8443" inputmode="url" autocomplete="off"></div>
+      <div class="row"><input class="txt" id="slToken" placeholder="Schlüssel aus config.toml" autocomplete="off"></div>
+      <div class="row"><button class="chip on" id="slConnect">Verbinden</button><button class="chip" id="slCancel">Abbrechen</button></div>
+      <p class="hint">Adresse und Schlüssel zeigt install.sh am Ende an. Unterwegs vorher WireGuard einschalten.</p>
+    </div>
+    <div id="printMain" style="display:none">
+      <h3>Drucken <button class="chip" id="slSettings" style="float:right;padding:4px 10px;font-size:13px">⚙ Verbindung</button></h3>
+      <div class="row"><select id="slPrinter" class="wide"></select></div>
+      <div class="row"><select id="slProcess" class="wide"></select></div>
+      <div class="row"><select id="slFilament" class="wide"></select></div>
+      <div class="row"><span class="lbl">Stützen</span>
+        <button class="chip" data-sup="profile">Profil</button><button class="chip" data-sup="off">Aus</button>
+        <button class="chip" data-sup="normal">Normal</button><button class="chip" data-sup="tree">Baum</button></div>
+      <div class="row"><span class="lbl">Brim</span>
+        <button class="chip" data-brim="profile">Profil</button><button class="chip" data-brim="off">Aus</button>
+        <button class="chip" data-brim="auto">Auto</button><button class="chip" data-brim="outer">Außen</button></div>
+      <div class="row"><span class="lbl">Infill</span>
+        <select id="slInfill"><option value="">Profil</option><option>10</option><option>15</option><option>20</option>
+          <option>25</option><option>30</option><option>40</option><option>50</option><option>100</option></select>
+        <span class="lbl" style="margin-left:8px">Wände</span>
+        <select id="slWalls"><option value="">Profil</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
+      <div class="row"><button class="chip on big2" id="slSlice">Slicen</button></div>
+      <div id="slResult" style="display:none">
+        <table class="kv" id="slResTable"></table>
+        <div class="row" style="margin-top:10px">
+          <button class="chip" id="slSend">Auf Drucker laden</button>
+          <button class="chip" id="slSendPrint">Laden &amp; drucken</button>
+          <button class="chip" id="slDownload">G-Code</button>
+        </div>
+      </div>
+      <p class="hint">Gesliced wird das Modell genau so, wie es hier auf dem Bett liegt.</p>
+    </div>
+  </div>
+
+  <div id="bar">
+    <button id="bOpen"><span>📂</span>Öffnen</button>
+    <button id="bOrient" disabled><span>🧊</span>Ausrichten</button>
+    <button id="bPrint" disabled><span>🖨️</span>Drucken</button>
+  </div>
+
+  <div id="toast"></div>
+  <div id="busy">Lade Modell …</div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

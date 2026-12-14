@@ -1,0 +1,64 @@
+# =====================================================================
+#  Print Bridge – Einstellungen
+#  Nach Änderungen den Dienst neu starten:
+#     launchctl kickstart -k gui/$(id -u)/local.print-bridge
+# =====================================================================
+
+[server]
+port  = 8443
+token = "CHANGE-ME"                      # setzt install.sh automatisch
+cert  = "certs/server.pem"               # erzeugt install.sh mit mkcert
+key   = "certs/server-key.pem"
+orca_app = "/Applications/OrcaSlicer.app"
+# Nur diese Webseite darf den Dienst benutzen:
+allowed_origins = ["https://koffeekooker.github.io"]
+
+# ---------------------------------------------------------------------
+#  Drucker
+#  machine  = Name des Druckerprofils genau wie in Orca
+#  upload   = "prusalink" (Prusa), "moonraker" (Klipper) oder "none"
+#  host     = Adresse des Druckers im Heimnetz
+#  api_key  = PrusaLink: Druckermenü → Einstellungen → Netzwerk → PrusaLink
+#  Optional: default_process, default_filament,
+#            filaments = [...] (feste Liste) oder filament_filter = ["PETG", ...]
+# ---------------------------------------------------------------------
+
+[[printer]]
+id       = "u1"
+name     = "Snapmaker U1"
+machine  = "Snapmaker U1 (0.4 nozzle)"
+upload   = "moonraker"
+# host bleibt leer: die Klipper-Adresse wird aus deinem eigenen U1-Profil in
+# Orca übernommen. Sonst hier eintragen, z. B. host = "192.168.178.50"
+default_filament = "Generic PETG @U1 0.4 nozzle"
+
+[[printer]]
+id       = "coreone"
+name     = "CORE One"
+# Varianten in Orca u. a.: "Prusa CORE One HF 0.4 nozzle",
+# "Prusa CORE One INDX 4T HF 0.4 nozzle"
+machine  = "Prusa CORE One 0.4 nozzle"
+upload   = "prusalink"
+host     = "192.168.178.XX"
+api_key  = "PRUSALINK-KEY"
+default_filament = "Generic PETG @Prusa CORE One"
+
+[[printer]]
+id       = "mini"
+name     = "Prusa MINI"
+# MINI mit Input-Shaper-Firmware: "Prusa MINIIS 0.4 nozzle"
+machine  = "Prusa MINI 0.4 nozzle"
+upload   = "prusalink"
+host     = "192.168.178.XX"
+api_key  = "PRUSALINK-KEY"
+default_filament = "Generic PETG @Prusa"
+
+# Voron 0: erst eintragen, wenn das Orca-Profil zu deiner printer.cfg passt
+# (Start-G-Code / PRINT_START-Makro prüfen!)
+# [[printer]]
+# id       = "v0"
+# name     = "Voron 0"
+# machine  = "Voron 0.1 0.4 nozzle"
+# upload   = "moonraker"
+# host     = "192.168.178.XX"
+# filament_filter = ["Generic PETG", "Generic PLA", "Generic ASA", "Generic ABS"]
