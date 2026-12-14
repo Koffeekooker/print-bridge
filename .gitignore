@@ -3,3 +3,4 @@ server/config.toml
 server/certs/
 server/.venv/
 server/__pycache__/
+slicer/build/
