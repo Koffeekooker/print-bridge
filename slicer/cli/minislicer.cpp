@@ -17,7 +17,12 @@
 #include "cli_config.hpp"
 
 #include <boost/log/trivial.hpp>
-#include <tbb/global_control.h>
+#include <tbb/task_arena.h>
+#include <mutex>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include <pthread.h>
+#endif
 #include <memory>
 #include <chrono>
 #include <clocale>
@@ -90,7 +95,22 @@ static int usage()
     return 2;
 }
 
-int main(int argc, char **argv)
+// Progress for the browser: posted to the module's main thread (the app's Web Worker).
+static void report_progress(int percent, const std::string &text)
+{
+#ifdef __EMSCRIPTEN__
+    MAIN_THREAD_ASYNC_EM_ASM({ if (Module.onProgress) Module.onProgress($0, UTF8ToString($1)); _free($1); },
+                             percent, strdup(text.c_str()));
+#else
+    std::cerr << percent << "% " << text << "\n";
+#endif
+}
+
+// The running job, for minislicer_cancel() (called from another thread)
+static std::mutex g_print_mutex;
+static Print     *g_print = nullptr;
+
+static int run(int argc, char **argv)
 {
     std::setlocale(LC_ALL, "C");
     std::string cfg_gcode, out, stl, printer_file, process_file, filament_file;
@@ -118,10 +138,12 @@ int main(int argc, char **argv)
     if ((cfg_gcode.empty() && !from_profiles) || out.empty() || stl.empty())
         return usage();
     set_logging_level(loglevel);
-    std::unique_ptr<tbb::global_control> thread_limit;
-    if (threads > 0)
-        thread_limit = std::make_unique<tbb::global_control>(tbb::global_control::max_allowed_parallelism, size_t(threads));
-
+    // A limited thread count runs the whole job in a task arena of that size: Orca's
+    // name_tbb_thread_pool_threads_set_locale() waits for max_concurrency() threads, which
+    // global_control does not lower, so a global limit hangs (Etappe 2).
+    tbb::task_arena arena(threads > 0 ? threads : tbb::task_arena::automatic);
+    int rc = 0;
+    arena.execute([&] {
     try {
         auto t0 = std::chrono::steady_clock::now();
         DynamicPrintConfig config;
@@ -154,6 +176,10 @@ int main(int argc, char **argv)
         place_on_bed(model, config);
 
         Print print;
+        struct Registration {
+            explicit Registration(Print *p) { std::lock_guard<std::mutex> l(g_print_mutex); g_print = p; }
+            ~Registration() { std::lock_guard<std::mutex> l(g_print_mutex); g_print = nullptr; }
+        } registration(&print);
         print.set_plate_origin(Vec3d::Zero());
         print.apply(model, config);
         std::vector<StringObjectException> warnings;
@@ -163,16 +189,58 @@ int main(int argc, char **argv)
         for (const auto &w : warnings)
             std::cerr << "warning: " << w.string << "\n";
         print.set_status_callback([](const PrintBase::SlicingStatus &s) {
-            if (!s.text.empty()) std::cerr << s.percent << "% " << s.text << "\n";
+            if (!s.text.empty()) report_progress(s.percent, s.text);
         });
         print.process();
         GCodeProcessorResult result;
         print.export_gcode(out, &result, nullptr);
         auto t1 = std::chrono::steady_clock::now();
         std::cerr << "done in " << std::chrono::duration<double>(t1 - t0).count() << " s\n";
+    } catch (const CanceledException &) {
+        std::cerr << "canceled\n";
+        rc = 3;
     } catch (const std::exception &e) {
         std::cerr << "error: " << e.what() << "\n";
-        return 1;
+        rc = 1;
     }
+    });
+    return rc;
+}
+
+#ifdef __EMSCRIPTEN__
+// Browser: stops the running job; it ends with Module.onDone(3).
+extern "C" EMSCRIPTEN_KEEPALIVE void minislicer_cancel()
+{
+    std::lock_guard<std::mutex> l(g_print_mutex);
+    if (g_print != nullptr)
+        g_print->cancel();
+}
+
+// Browser entry: starts one slicing job on its own thread and returns at once, so the module's
+// main thread stays free to start TBB's worker threads. Module.onDone(rc) is called at the end.
+extern "C" EMSCRIPTEN_KEEPALIVE int minislicer_start(int argc, char **argv)
+{
+    std::vector<std::string> args(argv, argv + argc);
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 8 << 20);
+    auto *job = new std::vector<std::string>(std::move(args));
+    pthread_t tid;
+    int err = pthread_create(&tid, &attr, [](void *p) -> void * {
+        std::unique_ptr<std::vector<std::string>> a(static_cast<std::vector<std::string> *>(p));
+        std::vector<char *> av;
+        for (std::string &s : *a) av.push_back(s.data());
+        av.push_back(nullptr);
+        int rc = run(int(a->size()), av.data());
+        std::cerr.flush();
+        MAIN_THREAD_ASYNC_EM_ASM({ if (Module.onDone) Module.onDone($0); }, rc);
+        return nullptr;
+    }, job);
+    pthread_attr_destroy(&attr);
+    if (err != 0) { delete job; return -1; }
+    pthread_detach(tid);
     return 0;
 }
+#else
+int main(int argc, char **argv) { return run(argc, argv); }
+#endif

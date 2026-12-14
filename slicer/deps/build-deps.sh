@@ -12,8 +12,11 @@ JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc)
 
 if [ "$TARGET" = wasm ]; then
   source "$HOME/Projekte/tools/emsdk/emsdk_env.sh" >/dev/null 2>&1
-  CMAKE=(emcmake cmake)
-  CFLAGS_EXTRA="-pthread -fexceptions"
+  # the Emscripten toolchain only searches inside CMAKE_FIND_ROOT_PATH
+  CMAKE=(emcmake cmake -DCMAKE_FIND_ROOT_PATH="$PREFIX")
+  # native wasm exceptions (faster than JS-emulated ones) and 64-bit WebAssembly (Memory64: size_t and
+  # long are 64 bit as on the Mac; Orca's code is only tested on 64-bit systems); must match the slicer build
+  CFLAGS_EXTRA="-pthread -fwasm-exceptions -sMEMORY64=1"
 else
   CMAKE=(cmake)
   CFLAGS_EXTRA=""
@@ -67,12 +70,29 @@ do_expat() {
 do_eigen() {
   fetch eigen https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.zip 0dbb1f9e3aaad66f352c03227d8c983f6f0b49e0b07e71a7300f4abcc01aee12
   cm eigen "$SRC/eigen" -DEIGEN_BUILD_TESTING=OFF -DEIGEN_BUILD_BLAS=OFF -DEIGEN_BUILD_LAPACK=OFF -DBUILD_TESTING=OFF -DEIGEN_BUILD_DOC=OFF
+  [ "$TARGET" = wasm ] && python3 "$(dirname "$0")/eigen-neon-wasm.py" "$PREFIX/include/eigen3"
+  return 0
+}
+do_simde() { # wasm only: ARM NEON intrinsics on WebAssembly SIMD, for Eigen's NEON path (header-only)
+  fetch simde https://github.com/simd-everywhere/simde/archive/bebc1b9243b5f0ad56ef83b775dc4e2fba6fb236.zip 196680a52b98849dca2e1b8482a7c13009c6f996bca2e82c666da7f31c9a2273
+  [ -f "$PREFIX/.done-simde" ] && { echo "skip simde"; return; }
+  rm -rf "$PREFIX/include/simde"; cp -R "$SRC/simde/simde" "$PREFIX/include/"
+  touch "$PREFIX/.done-simde"; echo "ok simde"
 }
 do_cereal() {
   fetch cereal https://github.com/USCiLab/cereal/archive/refs/tags/v1.3.0.zip 71642cb54658e98c8f07a0f0d08bf9766f1c3771496936f6014169d3726d9657
   cm cereal "$SRC/cereal" -DJUST_INSTALL_CEREAL=ON -DSKIP_PERFORMANCE_COMPARISON=ON -DBUILD_TESTS=OFF
 }
 do_tbb() {
+  if [ "$TARGET" = wasm ]; then
+    # oneTBB 2021.5 (Orca's version) cannot target Emscripten; 2022.2 supports it officially (WASM_Support.md)
+    # and keeps the same oneTBB API. Worker stacks: 4 MB like native TBB instead of the 64 kB WASM default.
+    fetch tbb2022 https://github.com/uxlfoundation/oneTBB/archive/refs/tags/v2022.2.0.zip 5470ccd4d127c6d680e46fee016531e452dc653d8eb1a40bd78ff087600fa582
+    sed -i.bak 's/set(TBB_EMSCRIPTEN_STACK_SIZE 65536)/set(TBB_EMSCRIPTEN_STACK_SIZE 4194304)/' "$SRC/tbb2022/cmake/compilers/Clang.cmake"
+    cm tbb "$SRC/tbb2022" -DTBB_TEST=OFF -DTBB_DISABLE_HWLOC_AUTOMATIC_SEARCH=ON -DTBB_STRICT=OFF \
+       -DTBBMALLOC_BUILD=ON -DTBBMALLOC_PROXY_BUILD=OFF -DTBB_EXAMPLES=OFF -DCMAKE_CXX_FLAGS="$CFLAGS_EXTRA -Wno-unused-command-line-argument -include algorithm"
+    return
+  fi
   fetch tbb https://github.com/oneapi-src/oneTBB/archive/refs/tags/v2021.5.0.zip 83ea786c964a384dd72534f9854b419716f412f9d43c0be88d41874763e7bb47
   cm tbb "$SRC/tbb" -DTBB_BUILD_SHARED=OFF -DTBB_TEST=OFF -DTBB_DISABLE_HWLOC_AUTOMATIC_SEARCH=ON \
      -DTBB_ENABLE_IPO=OFF -DTBB_STRICT=OFF -DTBBMALLOC_BUILD=ON -DTBB_EXAMPLES=OFF
@@ -99,11 +119,16 @@ do_boost() {
   libs+=";multiprecision;phoenix;utility;container_hash;range;foreach;variant;predef;config;rational;pool;multi_array"
   libs+=";beast;property_map;functional;dll;core;assign;assert;throw_exception;static_assert;smart_ptr;random;math"
   libs+=";interprocess;iterator;numeric/interval;numeric/conversion;fusion;crc;bind;bimap;integer;type_traits;mpl;tokenizer;asio;bimap;heap;graph;dynamic_bitset;endian"
-  cm boost "$SRC/boost" -DBOOST_INCLUDE_LIBRARIES="$libs" -DBOOST_LOCALE_ENABLE_ICU=OFF -DBOOST_LOCALE_ENABLE_ICONV=OFF \
+  local extra=()
+  # wasm: no assembler fcontext (Boost.Context is only pulled in by asio, never called) and no syslog
+  [ "$TARGET" = wasm ] && extra=(-DBOOST_CONTEXT_IMPLEMENTATION=ucontext -DBOOST_LOG_WITHOUT_SYSLOG=ON)
+  cm boost "$SRC/boost" "${extra[@]}" -DBOOST_INCLUDE_LIBRARIES="$libs" -DBOOST_LOCALE_ENABLE_ICU=OFF -DBOOST_LOCALE_ENABLE_ICONV=OFF \
      -DBOOST_IOSTREAMS_ENABLE_BZIP2=OFF -DBOOST_IOSTREAMS_ENABLE_ZSTD=OFF -DBOOST_IOSTREAMS_ENABLE_LZMA=OFF \
      -DBOOST_IOSTREAMS_ENABLE_ZLIB=OFF -DBUILD_TESTING=OFF
 }
 
-PKGS=${*:-zlib png expat eigen cereal tbb nlopt boost cgal libnoise}
+DEFAULT="zlib png expat eigen cereal tbb nlopt boost cgal libnoise"
+[ "$TARGET" = wasm ] && DEFAULT="$DEFAULT simde"
+PKGS=${*:-$DEFAULT}
 for p in $PKGS; do "do_$p"; done
 echo "deps $TARGET done"

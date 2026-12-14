@@ -1,0 +1,87 @@
+// =====================================================================
+//  Mini-Slicer for the page: OrcaSlicer 2.5.3 core as WebAssembly.
+//  The module is loaded by the page itself; the slicing runs on its own
+//  thread and TBB's worker threads (all Web Workers), so the page stays
+//  responsive. (A wrapper worker would need nested workers, which the
+//  Claude app's browser does not start and which slow TBB down.)
+//
+//    const r = await slice({ stl, name, settings, onProgress });
+//    // r = { gcode: Uint8Array, stats, seconds }
+//    cancelSlice();   // the running slice() rejects with err.canceled
+// =====================================================================
+import createMiniSlicer from './minislicer.js';
+import { orcaSettings, presetNames, parseStats } from './slicer-settings.js';
+
+const PROFILES = '/profiles';
+let ready = null;   // Promise of { M, index } with the profiles in the module's file system
+let job = null;     // callbacks of the running job
+
+export function initSlicer() {
+  if (!ready) ready = (async () => {
+    const pack = await (await fetch(new URL('profiles.json', import.meta.url))).json();
+    const M = await createMiniSlicer({
+      onProgress: (p, t) => job?.progress?.(p, t),
+      onDone: rc => job?.done(rc),
+      print: s => job?.log.push(s),
+      printErr: s => job?.log.push(s),
+    });
+    for (const [file, text] of Object.entries(pack.files)) {
+      const p = `${PROFILES}/${file}`;
+      M.FS.mkdirTree(p.slice(0, p.lastIndexOf('/')));
+      M.FS.writeFile(p, text);
+    }
+    M.FS.mkdirTree('/work');
+    return { M, index: pack.index };
+  })();
+  return ready;
+}
+
+// minislicer_start(argc, argv): strings in the module's memory (64-bit pointers, Memory64)
+function start(M, args) {
+  const ptrs = args.map(s => BigInt(M.stringToNewUTF8(s)));
+  const argv = BigInt(M._malloc(8 * ptrs.length));
+  ptrs.forEach((p, i) => { M.HEAPU64[Number(argv / 8n) + i] = p; });
+  const rc = M._minislicer_start(args.length, argv);
+  M._free(argv); // the job copied its arguments
+  ptrs.forEach(p => M._free(p));
+  return rc;
+}
+
+export async function slice({ stl, name = 'model.stl', settings = {}, threads = 0, onProgress } = {}) {
+  if (job) throw new Error('busy');
+  const log = [];
+  job = { log };
+  try {
+    const t0 = performance.now();
+    const { M, index } = await initSlicer();
+    const names = presetNames(settings);
+    const file = n => { if (!index[n]) throw new Error('profile missing: ' + n); return `${PROFILES}/${index[n]}`; };
+    // Orca names the object after the file (M486 labels), so keep the user's file name
+    const input = '/work/' + name.replace(/[\\/]/g, '_');
+    const output = '/work/out.gcode';
+    M.FS.writeFile(input, new Uint8Array(stl));
+    const args = ['minislicer', '--printer', file(names.printer), '--process', file(names.process),
+                  '--filament', file(names.filament)];
+    for (const kv of orcaSettings(settings)) args.push('--set', kv);
+    if (threads > 0) args.push('--threads', String(threads));
+    args.push('-o', output, input);
+    const rc = await new Promise((resolve, reject) => {
+      job.done = resolve;
+      job.progress = onProgress;
+      if (start(M, args) !== 0) reject(new Error('could not start the slicing thread'));
+    });
+    M.FS.unlink(input);
+    if (rc === 3) throw Object.assign(new Error('canceled'), { canceled: true });
+    if (rc !== 0) throw Object.assign(new Error(log.filter(l => l.startsWith('error')).join('\n') || 'slicing failed (' + rc + ')'), { log });
+    const gcode = M.FS.readFile(output);
+    M.FS.unlink(output);
+    const tail = new TextDecoder().decode(gcode.subarray(Math.max(0, gcode.length - 60000)));
+    return { gcode, stats: parseStats(tail), seconds: (performance.now() - t0) / 1000 };
+  } finally {
+    job = null;
+  }
+}
+
+export function cancelSlice() {
+  if (job && ready) ready.then(({ M }) => M._minislicer_cancel());
+}

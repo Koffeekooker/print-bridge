@@ -23,8 +23,12 @@ OrcaSlicer steht unter der **GNU Affero General Public License 3.0**; der Mini-S
 | `cli/minislicer.cpp` | Kommandozeilen-Programm: Modell laden, auf dem Bett platzieren, slicen, G-Code schreiben |
 | `cli/cli_config.cpp` | Zusammenbau der Einstellungen wie in Orcas Kommandozeile (`CLI::run`) |
 | `deps/build-deps.sh` | baut die Fremdbibliotheken (Versionen wie Orca 2.5.3) für `native` oder `wasm` |
-| `profiles/` | Liste der mitgelieferten Profile (CORE One) |
-| `build-native.sh`, `build-errors.sh` | nativer Build auf dem Mac, Fehlerübersicht |
+| `profiles/` | Liste der mitgelieferten Profile (CORE One), `make-bundle.py` erzeugt daraus das kleine Profilpaket |
+| `mathlib/` | korrekt gerundete Mathefunktionen (CORE-MATH, MIT), damit Mac und WebAssembly gleich rechnen |
+| `wasm/fma-launcher.py` | Compiler-Vorschalter für WebAssembly: FMA wie auf arm64 (siehe unten) |
+| `stubs/wasm`, `stubs/wasm-neon` | nur WebAssembly: Boost.Interval ohne Rundungssteuerung, NEON-Befehle für Eigen über SIMDe |
+| `web/` | Browser-Teil: `minislicer-client.js` (API), `slicer-settings.js` (acht Handy-Einstellungen → Orca), Testseite, Testserver |
+| `build-native.sh`, `build-wasm.sh`, `build-errors.sh` | Builds auf dem Mac, Fehlerübersicht |
 
 ## Was gegenüber Orca fehlt
 
@@ -45,6 +49,34 @@ bash deps/build-deps.sh native      # einmalig, ~2 min, nach ~/Projekte/tools/de
 bash build-native.sh                # build/native/minislicer
 ```
 
+Ohne Eigen-Änderung, mit TBB 2021.5 wie Orca. Die Mathefunktionen kommen auch nativ aus `mathlib/`
+(Apples Bibliothek rundet bei allen Testteilen genauso; das Ergebnis bleibt bitgleich mit Orca).
+
+## Bauen (WebAssembly)
+
+```
+bash deps/build-deps.sh wasm        # einmalig, ~1 min, nach ~/Projekte/tools/deps/wasm
+bash build-wasm.sh                  # build/wasm/minislicer.js + minislicer.wasm (~2,5 min)
+bash web/package.sh                 # build/web: Modul, Client, Profile (72 KB), Testseite, Testteile
+python3 web/serve.py build/web 8766 # Testserver mit COOP/COEP-Kopfzeilen: http://127.0.0.1:8766/test.html
+```
+
+Festlegungen für WebAssembly, alle mit dem Ziel „gleicher G-Code wie Orca auf dem Mac“:
+
+- **Memory64** (`-sMEMORY64`): `size_t` und `long` sind 64 Bit wie am Mac. Mit 32 Bit stürzte Arachne ab
+  (`toolpath_locations.size() - 1` bei leerer Liste) – Orca ist nur auf 64-Bit-Systemen getestet.
+- **FMA wie arm64:** Clang fasst `a*b+c` am Mac zu einem FMA-Befehl zusammen. `wasm/fma-launcher.py`
+  übersetzt jede Datei zu LLVM-IR und ersetzt diese Stellen durch Relaxed SIMD `relaxed_madd`
+  (auf ARM und x86 mit FMA3 fused). Braucht Chrome mit Relaxed SIMD (seit 114).
+- **Eigen über NEON:** Am Mac rechnet Eigen mit NEON-Paketen. `deps/eigen-neon-wasm.py` lässt die
+  WebAssembly-Kopie von Eigen denselben Weg nehmen (`MINISLICER_EIGEN_NEON`), die NEON-Befehle kommen
+  aus SIMDe, FMA-Befehle aus `stubs/wasm-neon/arm_neon.h`.
+- **oneTBB 2022.2** statt 2021.5 (2021.5 kennt Emscripten nicht; gleiche Schnittstelle, nativ geprüft:
+  gleicher G-Code), **mimalloc** als Speicherverwalter (dlmalloc bremst viele Threads aus),
+  **CGAL_ALWAYS_ROUND_TO_NEAREST** (WebAssembly hat keine Rundungssteuerung).
+- Threads: das Modul wird von der Seite geladen, `minislicer_start()` rechnet auf eigenem Thread,
+  TBB auf weiteren Web Workern. Die Seite braucht Cross-Origin-Isolation (COOP/COEP).
+
 ## Aufruf
 
 ```
@@ -56,11 +88,20 @@ minislicer --printer "Prusa CORE One 0.4 nozzle.json" --process "0.20mm STRUCTUR
 
 Die Profil-Dateien sind Orcas Systemprofile (`resources/profiles/Prusa/...`); ihre Vererbung wird aus dem
 Profilordner daneben aufgelöst, genau wie in Orca. `--set` entspricht einer Einstellung auf Orcas
-Kommandozeile. Weitere Schalter: `--threads N`, `--loglevel N`, `--config-from-gcode DATEI` (Test: Orcas
-Einstellungen aus einem G-Code übernehmen).
+Kommandozeile. Weitere Schalter: `--threads N` (läuft in einer TBB-Arena dieser Größe), `--loglevel N`,
+`--config-from-gcode DATEI` (Test: Orcas Einstellungen aus einem G-Code übernehmen).
+
+Im Browser (`web/minislicer-client.js`):
+
+```js
+import { slice, cancelSlice } from './minislicer-client.js';
+const r = await slice({ stl, name: 'teil.stl', settings: { filament: 'Generic PETG', infill: 25 },
+                        onProgress: (prozent, text) => ... });   // r.gcode, r.stats, r.seconds
+```
 
 ## Prüfen
 
 `~/Projekte/slicer-tests/scripts/mini.sh` slict die sechs Testteile und vergleicht mit den Referenz-G-Codes
 von Orca 2.5.3 (`compare.py`: Bewegungen, Datei ohne Einstellungsblock, ganze Datei; `cfgdiff.py`:
 Einstellungsblock). Mit `--app` wie die App: Systemprozess plus Handy-Einstellungen als `--set`.
+WebAssembly in Node: `B="node web/run-node.mjs --mount build/profiles" PROF=build/profiles OUT=wasm mini.sh --app`.

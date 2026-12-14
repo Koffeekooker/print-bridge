@@ -78,3 +78,9 @@ std::string make_temp_stl_with_modelio(const std::string &) { not_available("Mod
 void delete_temp_file(const std::string &) {}
 bool texture_displacement_layers_from_json(const std::string &, std::vector<TextureDisplacementLayer> &, TextureDisplacementOptions &) { return false; }
 } // namespace Slic3r
+
+#ifdef __EMSCRIPTEN__
+// Emscripten's libc has no pthread_setname_np; Orca only uses it to name worker threads (Thread.cpp).
+#include <pthread.h>
+extern "C" int pthread_setname_np(pthread_t, const char *) { return 0; }
+#endif

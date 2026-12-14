@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini-Slicer – Test</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 1.2rem; max-width: 46rem; color: #222; }
+  h1 { font-size: 1.3rem; } fieldset { border: 1px solid #ccc; border-radius: 6px; margin: .8rem 0; }
+  label { display: inline-block; margin: .2rem .8rem .2rem 0; } input[type=number] { width: 4.5rem; }
+  progress { width: 100%; } table { border-collapse: collapse; margin-top: .6rem; }
+  td, th { border: 1px solid #ccc; padding: .2rem .5rem; text-align: left; font-variant-numeric: tabular-nums; }
+  #status { min-height: 1.4em; } .err { color: #b00; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Mini-Slicer – Test im Browser</h1>
+<p id="env"></p>
+<fieldset><legend>Modell und Einstellungen</legend>
+  <label>STL <input type="file" id="file" accept=".stl"></label><br>
+  <label>Filament <select id="filament"></select></label>
+  <label>Prozess <select id="process"><option>STRUCTURAL</option><option>SPEED</option></select></label><br>
+  <label>Erste Schicht <input type="number" id="firstLayer" step="0.02" min="0.1" max="0.3" value="0.2"> mm</label>
+  <label>Schichthöhe <input type="number" id="layerHeight" step="0.02" min="0.08" max="0.28" value="0.2"> mm</label>
+  <label>Wandlinien <input type="number" id="walls" min="1" max="6" value="3"></label><br>
+  <label>Brim <select id="brim"><option value="off">aus</option><option value="outer">außen</option><option value="outer_inner">außen und innen</option></select></label>
+  <label>Breite <input type="number" id="brimWidth" min="2" max="10" value="5"> mm</label>
+  <label>Infill <input type="number" id="infill" min="0" max="100" value="15"> %</label><br>
+  <label>Stützen <select id="supports"><option value="off">aus</option><option value="bed">nur vom Druckbett</option><option value="everywhere">überall</option></select></label>
+  <label>Überhangwinkel <input type="number" id="overAngle" min="20" max="80" value="45"> °</label><br>
+  <button id="go">Slicen starten</button> <button id="cancel" disabled>Abbrechen</button>
+  <button id="tests">Testteile slicen</button>
+</fieldset>
+<progress id="bar" max="100" value="0"></progress>
+<div id="status"></div>
+<div id="result"></div>
+<table id="table" hidden><thead><tr><th>Fall</th><th>Zeit</th><th>Druckzeit</th><th>Filament</th><th>Schichten</th></tr></thead><tbody></tbody></table>
+<script type="module">
+import { FILAMENTS, DEFAULTS } from './slicer-settings.js';
+import { initSlicer, slice as runSlice, cancelSlice } from './minislicer-client.js';
+
+const $ = id => document.getElementById(id);
+$('env').textContent = `Kerne: ${navigator.hardwareConcurrency}, crossOriginIsolated: ${self.crossOriginIsolated}`;
+for (const f of FILAMENTS) $('filament').add(new Option(f));
+
+// The six reference cases (slicer-tests/scripts/cases.txt) as phone settings
+const CASES = {
+  'cube20':         ['cube20.stl', {}],
+  'benchy':         ['benchy.stl', {}],
+  'benchy-organic': ['benchy.stl', { supports: 'everywhere' }],
+  'kaffeeclip':     ['kaffeeclip-clip.stl', { filament: 'Generic PETG', infill: 25 }],
+  'boxhex':         ['boxhex-box.stl', { filament: 'Generic PETG', process: 'SPEED', brim: 'outer', brimWidth: 5 }],
+  'bunny-organic':  ['bunny.stl', { layerHeight: 0.16, walls: 2, supports: 'bed' }],
+};
+
+initSlicer();
+
+async function slice(stl, name, settings) {
+  $('cancel').disabled = false;
+  try {
+    const r = await runSlice({ stl, name, settings, onProgress: (p, t) => {
+      $('bar').value = p; $('status').textContent = `${p} % – ${t}`;
+    } });
+    $('bar').value = 100;
+    return r;
+  } finally { $('cancel').disabled = true; }
+}
+
+function settingsFromForm() {
+  const s = {};
+  for (const k of Object.keys(DEFAULTS)) { const el = $(k); s[k] = el.type === 'number' ? Number(el.value) : el.value; }
+  return s;
+}
+
+function showResult(name, r) {
+  const url = URL.createObjectURL(new Blob([r.gcode], { type: 'text/x-gcode' }));
+  $('result').innerHTML = '';
+  const a = Object.assign(document.createElement('a'), { href: url, download: name.replace(/\.stl$/i, '') + '.gcode', textContent: 'G-Code herunterladen' });
+  const p = document.createElement('p');
+  p.textContent = `Fertig in ${r.seconds.toFixed(1)} s – Druckzeit ${r.stats.time}, ${r.stats.filamentMm / 1000} m / ${r.stats.filamentG} g, ${r.stats.layers} Schichten. `;
+  p.append(a); $('result').append(p);
+}
+
+$('go').onclick = async () => {
+  const f = $('file').files[0];
+  if (!f) { $('status').textContent = 'Bitte zuerst eine STL wählen.'; return; }
+  try { showResult(f.name, await slice(await f.arrayBuffer(), f.name, settingsFromForm())); }
+  catch (err) { $('status').innerHTML = err.canceled ? 'Abgebrochen.' : `<span class="err">${err.message}</span>`; $('bar').value = 0; }
+};
+$('cancel').onclick = () => cancelSlice();
+
+// Runs all reference cases, stores the G-codes via the test server (PUT /results/…)
+async function runTests(only) {
+  $('table').hidden = false;
+  const summary = [];
+  for (const [c, [stl, settings]] of Object.entries(CASES)) {
+    if (only && !only.includes(c)) continue;
+    const buf = await (await fetch('test-parts/' + stl)).arrayBuffer();
+    const row = $('table').tBodies[0].insertRow(); row.insertCell().textContent = c;
+    try {
+      const r = await slice(buf, stl, settings);
+      for (const v of [r.seconds.toFixed(1) + ' s', r.stats.time, r.stats.filamentG + ' g', r.stats.layers]) row.insertCell().textContent = v;
+      await fetch(`results/${c}.gcode`, { method: 'PUT', body: r.gcode });
+      summary.push({ case: c, seconds: r.seconds, stats: r.stats });
+    } catch (err) {
+      row.insertCell().textContent = 'Fehler: ' + err.message;
+      summary.push({ case: c, error: err.message, log: err.log?.slice(-20) });
+    }
+  }
+  await fetch('results/summary.json', { method: 'PUT', body: JSON.stringify({ cores: navigator.hardwareConcurrency, isolated: self.crossOriginIsolated, ua: navigator.userAgent, summary }, null, 1) });
+  $('status').textContent = 'Tests fertig.';
+  document.title = 'Mini-Slicer – Tests fertig';
+}
+$('tests').onclick = () => runTests();
+const q = new URLSearchParams(location.search).get('tests');
+if (q !== null) runTests(q ? q.split(',') : null);
+</script>
+</body>
+</html>
