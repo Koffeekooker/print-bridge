@@ -111,6 +111,10 @@
     .big2 { flex: 1; padding: 12px; font-weight: 700; font-size: 16px; }
     .chip.warn { border-color: var(--bad); color: var(--bad); }
     #bar button { min-width: 0; }
+    .dims3 { flex-wrap: nowrap; }
+    .dims3 label { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+    optgroup { color: var(--muted); }
+    option { color: var(--text); }
 
     /* Parts list */
     #partsList { list-style: none; margin: 0; padding: 0; }
@@ -356,7 +360,20 @@
     <table class="kv" id="matTable"></table>
     <p class="hint">Gewicht/Länge gelten für 100 % Füllung – echte Drucke wiegen je nach Infill deutlich weniger.</p>
     <h3 style="margin-top:14px">Drucker</h3>
-    <div class="row"><select id="printerSel"></select></div>
+    <div class="row"><select id="printerSel" class="wide"></select></div>
+    <div class="row"><button class="chip" id="btnDelPrinter" style="display:none">Eigenen Drucker löschen</button></div>
+    <div id="customPrinter" style="display:none">
+      <h3 style="margin-top:6px">Eigener Drucker</h3>
+      <div class="row"><input class="txt" id="cpVendor" placeholder="Hersteller (z. B. Sovol)" autocomplete="off"></div>
+      <div class="row"><input class="txt" id="cpModel" placeholder="Modell (z. B. SV08)" autocomplete="off"></div>
+      <div class="row dims3">
+        <label>X (mm)<input class="txt" id="cpX" type="number" inputmode="decimal" min="1"></label>
+        <label>Y (mm)<input class="txt" id="cpY" type="number" inputmode="decimal" min="1"></label>
+        <label>Höhe Z (mm)<input class="txt" id="cpZ" type="number" inputmode="decimal" min="1"></label>
+      </div>
+      <div class="row"><button class="chip on" id="cpSave">Speichern</button><button class="chip" id="cpCancel">Abbrechen</button></div>
+      <p class="hint">X × Y = Druckbett (nutzbare Fläche), Z = maximale Druckhöhe.</p>
+    </div>
   </div>
 
   <!-- ===== Sheet: settings (⚙) ===== -->
