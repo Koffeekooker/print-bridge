@@ -7,7 +7,7 @@
 //  its own PREFIX. (publish-print-bridge.sh sets PREFIX and VERSION.)
 // =====================================================================
 const PREFIX = 'printbridge';
-const VERSION = PREFIX + '-6e6f8ab3';   // set by publish-print-bridge.sh
+const VERSION = PREFIX + '-v5-7fdb7f45';   // set by publish-print-bridge.sh
 const SHARED = PREFIX + '-shared';       // inbox for files shared from other apps
 const APP_FILES = ['./', './index.html', './app.js', './manifest.webmanifest',
                    './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
@@ -27,6 +27,11 @@ self.addEventListener('activate', e => {
         .map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
+});
+
+// The page asks "version" -> answer with our cache name (shown under Info)
+self.addEventListener('message', e => {
+  if (e.data === 'version' && e.ports[0]) e.ports[0].postMessage(VERSION);
 });
 
 self.addEventListener('fetch', e => {
