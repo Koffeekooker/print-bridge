@@ -116,6 +116,47 @@
       background: #000c; padding: 8px 14px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 9; }
     #toast.show { opacity: 1; }
     #busy { position: fixed; inset: 0; display: none; place-items: center; background: #0008; z-index: 10; font-weight: 600; }
+
+    /* ---------- Tabs inside a sheet ---------- */
+    .tabs { display: flex; gap: 4px; margin: -4px 0 12px; background: var(--panel2); border-radius: 12px; padding: 4px; }
+    .tabs button { flex: 1; border: 0; background: none; padding: 8px 4px; border-radius: 9px; color: var(--muted); font-size: 14px; }
+    .tabs button.on { background: var(--panel); color: var(--accent); font-weight: 600; }
+    .pane { display: none; }
+    .pane.on { display: block; }
+
+    /* ---------- Dimensions badge is a button now ---------- */
+    #dims { cursor: pointer; z-index: 3; }
+    #dims::after { content: " ⓘ"; color: var(--muted); font-weight: 400; }
+
+    /* ---------- Chips for active modes, top right ---------- */
+    #activeBar { position: fixed; right: 12px; top: calc(var(--safe-t) + 62px); display: flex; flex-direction: column;
+      align-items: flex-end; gap: 6px; z-index: 3; max-width: 55vw; }
+    #activeBar button { border: 1px solid var(--accent); background: rgba(30,35,43,.9); color: var(--text);
+      border-radius: 999px; padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
+    #activeBar button b { color: var(--accent); margin-left: 6px; }
+
+    /* ---------- Persistent mesh warning ---------- */
+    #meshBanner { position: fixed; left: 10px; right: 10px; bottom: calc(var(--safe-b) + 70px); display: none;
+      align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: #3a1d1d;
+      border: 1px solid var(--bad); font-size: 13px; z-index: 3; }
+    #meshBanner.show { display: flex; }
+    #meshBanner span { flex: 1; }
+    #meshBanner .chip { padding: 6px 10px; }
+
+    /* ---------- Start screen tiles ---------- */
+    #emptyRecent { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 22px; pointer-events: auto; }
+    #emptyRecent button { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 6px;
+      display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+    #emptyRecent img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
+    #emptyRecent span { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* ---------- Landscape: sheets on the right, model keeps full height ---------- */
+    @media (orientation: landscape) and (max-height: 600px) {
+      .sheet { left: auto; right: 0; top: calc(var(--safe-t) + 8px); width: min(400px, 46vw); max-height: none;
+        border-radius: 16px 0 0 16px; border-top: 0; border-left: 1px solid var(--line); transform: translateX(110%); }
+      .sheet.open { transform: none; }
+      #meshBanner { right: auto; width: min(520px, 50vw); }
+    }
   </style>
 </head>
 <body>
@@ -123,26 +164,53 @@
 
   <div id="top">
     <div id="fileName"><span class="appname">STL Viewer</span><small>Keine Datei geöffnet</small></div>
+    <button class="iconbtn" id="btnSettings" title="Einstellungen">⚙</button>
     <button class="iconbtn" id="btnFit" title="Einpassen">⤢</button>
   </div>
-  <div id="dims"></div>
+  <!-- Dimensions badge; tap = model info -->
+  <div id="dims" title="Info"></div>
+  <!-- Chips for everything currently switched on (tap = off) -->
+  <div id="activeBar"></div>
   <div id="measureLabel"></div>
 
+  <!-- Start screen: open button + recently opened files as tiles -->
   <div id="empty">
     <div>
       <b>STL, 3MF, OBJ oder STEP öffnen</b>
       Datei wählen, oder in einer anderen App<br>„Teilen“ → „<span class="appname">STL Viewer</span>“ antippen.<br>
       Alles bleibt auf dem Handy.
       <br><button class="big" id="btnOpenBig">Datei öffnen</button>
+      <div id="emptyRecent"></div>
     </div>
   </div>
 
   <!-- Hidden file input; triggered by the open buttons -->
   <input type="file" id="fileInput" accept=".stl,.3mf,.obj,.step,.stp,.iges,.igs,.brep,model/stl,model/3mf,application/sla,model/step,application/step" hidden>
 
-  <!-- ===== Sheet: view / display ===== -->
+  <!-- Mesh warning that stays until repaired or dismissed -->
+  <div id="meshBanner">
+    <span id="meshBannerText"></span>
+    <button class="chip" id="bannerRepair">Reparieren</button>
+    <button class="chip" id="bannerClose" title="Ausblenden">✕</button>
+  </div>
+
+  <!-- ===== Sheet: file ===== -->
+  <div class="sheet" id="sheetFile">
+    <h3>Datei</h3>
+    <div class="row">
+      <button class="chip" id="btnOpen2">Datei öffnen …</button>
+      <button class="chip needsModel" id="btnSaveStl">Als STL speichern</button>
+      <button class="chip needsModel" id="btnShare">Teilen …</button>
+    </div>
+    <p class="hint">Gespeichert und geteilt wird das Modell so, wie es hier liegt – ausgerichtet, repariert, nur sichtbare Teile. Die Originaldatei bleibt unverändert.</p>
+    <h3 style="margin-top:14px">Zuletzt geöffnet</h3>
+    <ul id="recentList"></ul>
+    <div class="row" style="margin-top:12px"><button class="chip" id="btnClearRecent">Liste leeren</button></div>
+  </div>
+
+  <!-- ===== Sheet: view ===== -->
   <div class="sheet" id="sheetView">
-    <h3>Ansicht</h3>
+    <h3>Kamera</h3>
     <div class="row">
       <button class="chip" data-view="iso">Iso</button>
       <button class="chip" data-view="front">Vorne</button>
@@ -150,24 +218,13 @@
       <button class="chip" data-view="top">Oben</button>
       <button class="chip" data-view="bottom">Unten</button>
     </div>
+    <h3 style="margin-top:12px">Darstellung</h3>
     <div class="row">
       <button class="chip" id="tglWire">Drahtgitter</button>
       <button class="chip" id="tglEdges">Kanten</button>
       <button class="chip" id="tglBed">Druckbett</button>
       <button class="chip" id="tglOrtho">Ortho</button>
-      <input type="color" id="colorPick" value="#ff8a1f" title="Farbe">
     </div>
-    <h3>Ausrichten</h3>
-    <div class="row">
-      <button class="chip" data-rot="x">X +90°</button>
-      <button class="chip" data-rot="y">Y +90°</button>
-      <button class="chip" data-rot="z">Z +90°</button>
-      <button class="chip" id="btnLayFlat">Fläche aufs Bett</button>
-      <button class="chip" id="btnResetRot">Zurücksetzen</button>
-      <button class="chip" id="btnSaveStl">Als STL speichern</button>
-    </div>
-    <p class="hint">Die Ausrichtung wird pro Datei gemerkt. „Als STL speichern“ legt eine neue, ausgerichtete Datei in „Downloads“ ab.</p>
-    <p class="hint">„Fläche aufs Bett“: Drahtgitter erscheint, dann die Fläche antippen. Nochmal auf den Knopf = abbrechen.</p>
     <div id="partsBox" style="display:none">
       <h3 style="margin-top:14px">Teile <button class="chip" id="partsAll" style="float:right;padding:4px 10px;font-size:13px">Alle zeigen</button></h3>
       <ul id="partsList"></ul>
@@ -175,37 +232,82 @@
     </div>
   </div>
 
-  <!-- ===== Sheet: checks (overhangs, thin walls) ===== -->
-  <div class="sheet" id="sheetCheck">
-    <h3>Mesh-Fehler</h3>
-    <div class="row"><button class="chip" id="tglErrors">Markieren</button><button class="chip" id="btnRepair">Reparieren</button></div>
-    <p class="hint"><span style="color:#ff2d2d">■</span> Loch (offene Kante) ·
-      <span style="color:#ff3df5">■</span> non-manifold ·
-      <span style="color:#ffe11a">■</span> verdrehte Fläche ·
-      <span style="color:#22e5ff">●</span> Dreieck ohne Fläche<br><b id="meshInfo"></b><br>
-      „Reparieren“ ändert nur die Anzeige hier – die Originaldatei bleibt. Ergebnis mit „Als STL speichern“ (Ansicht) sichern.</p>
-    <h3 style="margin-top:14px">Überhänge</h3>
+  <!-- ===== Sheet: orientation ===== -->
+  <div class="sheet" id="sheetOrient">
+    <h3>Ausrichten</h3>
     <div class="row">
-      <button class="chip" id="tglOver">Anzeigen</button>
-      <button class="chip" data-over="45">45°</button>
-      <button class="chip" data-over="65">65°</button>
-      <b id="overVal" style="margin-left:auto">45°</b>
+      <button class="chip" id="btnBest">Beste Lage</button>
+      <button class="chip" id="btnLayFlat">Fläche aufs Bett</button>
     </div>
-    <input type="range" id="overRange" min="20" max="85" step="1" value="45">
-    <p class="hint">Winkel von der Senkrechten. Gelb = knapp über der Grenze, Rot = fast waagerecht.
-      Flächen auf dem Bett zählen nicht. <b id="overInfo"></b></p>
-    <h3 style="margin-top:14px">Dünne Wände</h3>
     <div class="row">
-      <button class="chip" id="tglThin">Anzeigen</button>
-      <button class="chip" data-thin="0.72">0,72</button>
-      <button class="chip" data-thin="1.35">1,35</button>
-      <b id="thinVal" style="margin-left:auto">0,72 mm</b>
+      <button class="chip" data-rot="x">X +90°</button>
+      <button class="chip" data-rot="y">Y +90°</button>
+      <button class="chip" data-rot="z">Z +90°</button>
     </div>
-    <input type="range" id="thinRange" min="0.2" max="3" step="0.01" value="0.72">
-    <p class="hint">Blau = dünner als die Grenze (gemessen senkrecht zur Oberfläche). <b id="thinInfo"></b></p>
+    <div class="row">
+      <button class="chip" id="btnUndo">↶ Rückgängig</button>
+      <button class="chip" id="btnResetRot">Lage zurücksetzen</button>
+    </div>
+    <p class="hint">„Beste Lage“ sucht die Lage mit der kleinsten Überhangfläche (Grenze wie unter Prüfen → Überhang).
+      „Fläche aufs Bett“: Drahtgitter erscheint, dann die Fläche antippen. Die Lage wird pro Datei gemerkt.</p>
   </div>
 
-  <!-- ===== Sheet: info ===== -->
+  <!-- ===== Sheet: checks, with tabs ===== -->
+  <div class="sheet" id="sheetCheck">
+    <div class="tabs" id="checkTabs">
+      <button data-tab="mesh">Mesh</button><button data-tab="over">Überhang</button>
+      <button data-tab="thin">Wände</button><button data-tab="cut">Schnitt</button>
+    </div>
+    <div class="pane" data-pane="mesh">
+      <div class="row"><button class="chip" id="tglErrors">Markieren</button><button class="chip" id="btnRepair">Reparieren</button></div>
+      <p class="hint"><b id="meshInfo"></b></p>
+      <p class="hint"><span style="color:#ff2d2d">■</span> Loch (offene Kante) ·
+        <span style="color:#ff3df5">■</span> non-manifold ·
+        <span style="color:#ffe11a">■</span> verdrehte Fläche ·
+        <span style="color:#22e5ff">●</span> Dreieck ohne Fläche</p>
+      <p class="hint">„Reparieren“ ändert nur das Modell hier – die Originaldatei bleibt. Ergebnis über Datei → „Als STL speichern“ sichern.</p>
+    </div>
+    <div class="pane" data-pane="over">
+      <div class="row">
+        <button class="chip" id="tglOver">Anzeigen</button>
+        <button class="chip" data-over="45">45°</button>
+        <button class="chip" data-over="65">65°</button>
+        <b id="overVal" style="margin-left:auto">45°</b>
+      </div>
+      <input type="range" id="overRange" min="20" max="85" step="1" value="45">
+      <p class="hint">Winkel von der Senkrechten. Gelb = knapp über der Grenze, Rot = fast waagerecht.
+        Flächen auf dem Bett zählen nicht. <b id="overInfo"></b></p>
+    </div>
+    <div class="pane" data-pane="thin">
+      <div class="row">
+        <button class="chip" id="tglThin">Anzeigen</button>
+        <button class="chip" data-thin="0.72">0,72</button>
+        <button class="chip" data-thin="1.35">1,35</button>
+        <b id="thinVal" style="margin-left:auto">0,72 mm</b>
+      </div>
+      <input type="range" id="thinRange" min="0.2" max="3" step="0.01" value="0.72">
+      <p class="hint">Blau = dünner als die Grenze (gemessen senkrecht zur Oberfläche). <b id="thinInfo"></b></p>
+    </div>
+    <div class="pane" data-pane="cut">
+      <div class="row">
+        <button class="chip" data-cutaxis="z">Z</button>
+        <button class="chip" data-cutaxis="x">X</button>
+        <button class="chip" data-cutaxis="y">Y</button>
+        <button class="chip" data-cutaxis="view">Ansicht</button>
+      </div>
+      <div class="row" style="justify-content:space-between"><span id="cutLbl">Position</span><b id="cutVal">–</b></div>
+      <input type="range" id="cutRange" min="0" max="1000" value="1000">
+      <div class="row" style="margin-top:10px">
+        <button class="chip" id="cutDown">− 0,2</button>
+        <button class="chip" id="cutUp">+ 0,2</button>
+        <button class="chip" id="cutReset">Schnitt aus</button>
+      </div>
+      <p class="hint">Z von oben, X von rechts, Y von vorne. „Ansicht“ schneidet quer zur aktuellen Blickrichtung –
+        danach kannst du das Modell frei drehen. Innenseiten erscheinen dunkelrot.</p>
+    </div>
+  </div>
+
+  <!-- ===== Sheet: info (opened by tapping the dimensions) ===== -->
   <div class="sheet" id="sheetInfo">
     <h3>Modell</h3>
     <table class="kv" id="infoTable"></table>
@@ -215,52 +317,26 @@
       <select id="diaSel"><option value="1.75">1,75 mm</option><option value="2.85">2,85 mm</option></select>
     </div>
     <table class="kv" id="matTable"></table>
+    <p class="hint">Gewicht/Länge gelten für 100 % Füllung – echte Drucke wiegen je nach Infill deutlich weniger.</p>
     <h3 style="margin-top:14px">Drucker</h3>
     <div class="row"><select id="printerSel"></select></div>
-    <p class="hint">Gewicht/Länge gelten für 100 % Füllung – echte Drucke wiegen je nach Infill deutlich weniger.</p>
-    <h3 style="margin-top:14px">Sprache</h3>
-    <div class="row"><select id="langSel">
+  </div>
+
+  <!-- ===== Sheet: settings (⚙) ===== -->
+  <div class="sheet" id="sheetSettings">
+    <h3>Einstellungen</h3>
+    <div class="row"><span class="lbl">Sprache</span><select id="langSel">
       <option value="auto">Automatisch</option><option value="de">Deutsch</option><option value="en">English</option>
     </select></div>
+    <div class="row"><span class="lbl">Modellfarbe</span><input type="color" id="colorPick" value="#ff8a1f" title="Farbe"></div>
     <p class="hint" id="appVersion" style="text-align:center; margin-top:14px;"></p>
   </div>
 
-  <!-- ===== Sheet: section cut ===== -->
-  <div class="sheet" id="sheetCut">
-    <h3>Schnitt</h3>
-    <div class="row">
-      <button class="chip" data-cutaxis="z">Z</button>
-      <button class="chip" data-cutaxis="x">X</button>
-      <button class="chip" data-cutaxis="y">Y</button>
-      <button class="chip" data-cutaxis="view">Ansicht</button>
-    </div>
-    <div class="row" style="justify-content:space-between"><span id="cutLbl">Position</span><b id="cutVal">–</b></div>
-    <input type="range" id="cutRange" min="0" max="1000" value="1000">
-    <div class="row" style="margin-top:10px">
-      <button class="chip" id="cutDown">− 0,2</button>
-      <button class="chip" id="cutUp">+ 0,2</button>
-      <button class="chip" id="cutReset">Zurücksetzen</button>
-    </div>
-    <p class="hint">Z von oben, X von rechts, Y von vorne. „Ansicht“ schneidet quer zur aktuellen Blickrichtung –
-      danach kannst du das Modell frei drehen. Innenseiten erscheinen dunkelrot.</p>
-  </div>
-
-  <!-- ===== Sheet: recent files ===== -->
-  <div class="sheet" id="sheetRecent">
-    <h3>Zuletzt geöffnet</h3>
-    <ul id="recentList"></ul>
-    <div class="row" style="margin-top:12px">
-      <button class="chip" id="btnOpen2">Datei öffnen …</button>
-      <button class="chip" id="btnClearRecent">Liste leeren</button>
-    </div>
-  </div>
-
   <div id="bar">
-    <button id="bOpen"><span>📂</span>Dateien</button>
-    <button id="bView" disabled><span>🧊</span>Ansicht</button>
+    <button id="bOpen"><span>📂</span>Datei</button>
+    <button id="bView" disabled><span>👁</span>Ansicht</button>
+    <button id="bOrient" disabled><span>🧭</span>Ausrichten</button>
     <button id="bCheck" disabled><span>🔍</span>Prüfen</button>
-    <button id="bInfo" disabled><span>📏</span>Info</button>
-    <button id="bCut" disabled><span>✂️</span>Schnitt</button>
     <button id="bMeasure" disabled><span>📐</span>Messen</button>
   </div>
 
