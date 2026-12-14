@@ -2,7 +2,8 @@
 
 Rechenkern von **OrcaSlicer 2.5.3** (Tag `v2.5.3`, https://github.com/SoftFever/OrcaSlicer), abgespeckt auf das,
 was der Mini-Slicer braucht: eine STL slicen und G-Code schreiben, der Zeile für Zeile dem von Orca 2.5.3 entspricht.
-Er wird später als WebAssembly in die Print Bridge eingebaut („Hier rechnen“).
+Er gehört nur zur Print Bridge (STL Viewer mit Slicing-Funktion) und wird später als WebAssembly dort eingebaut
+(„Hier rechnen“). Der STL Viewer bleibt die eigenständige Basis ohne Slicer.
 
 ## Lizenz und Herkunft
 
