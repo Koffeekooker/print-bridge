@@ -1,5 +1,27 @@
 #ifndef slic3r_Format_STEP_hpp_
 #define slic3r_Format_STEP_hpp_
+#ifdef MINISLICER // MINISLICER: no OpenCASCADE, only the declarations other code refers to
+#include <functional>
+namespace Slic3r {
+const int LOAD_STEP_STAGE_READ_FILE          = 0;
+const int LOAD_STEP_STAGE_GET_SOLID          = 1;
+const int LOAD_STEP_STAGE_GET_MESH           = 2;
+const int LOAD_STEP_STAGE_NUM                = 3;
+const int LOAD_STEP_STAGE_UNIT_NUM           = 5;
+typedef std::function<void(int load_stage, int current, int total, bool& cancel)> ImportStepProgressFn;
+typedef std::function<void(bool isUtf8)> StepIsUtf8Fn;
+class Model;
+// STEP import is not available in the Mini-Slicer; the members only exist so Model.cpp compiles.
+class Step
+{
+public:
+    enum class Step_Status { LOAD_SUCCESS, LOAD_ERROR, CANCEL, MESH_SUCCESS, MESH_ERROR };
+    Step(std::string path, ImportStepProgressFn stepFn = nullptr, StepIsUtf8Fn isUtf8Fn = nullptr) {}
+    Step_Status load() { return Step_Status::LOAD_ERROR; }
+    Step_Status mesh(Model *model, bool &is_cancel, bool isSplitCompound, double linear_defletion = 0.003, double angle_defletion = 0.5) { return Step_Status::MESH_ERROR; }
+};
+}
+#else
 #include "XCAFDoc_DocumentTool.hxx"
 #include "XCAFApp_Application.hxx"
 #include "XCAFDoc_ShapeTool.hxx"
@@ -130,4 +152,5 @@ private:
 
 }; // namespace Slic3r
 
+#endif // MINISLICER
 #endif /* slic3r_Format_STEP_hpp_ */

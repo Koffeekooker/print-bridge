@@ -14,8 +14,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <ios>
+#ifndef MINISLICER // MINISLICER: no libjpeg, JPEG thumbnails disabled
 #include <jpeglib.h>
 #include <jerror.h>
+#endif
 #include <miniz.h>
 #include <string_view>
 #include <memory>
@@ -68,6 +70,9 @@ std::unique_ptr<CompressedImageBuffer> compress_thumbnail_png(const ThumbnailDat
 
 std::unique_ptr<CompressedImageBuffer> compress_thumbnail_jpg(const ThumbnailData& data)
 {
+#ifdef MINISLICER // MINISLICER: JPEG thumbnails need libjpeg
+    return nullptr;
+#else
     // Take vector of RGBA pixels and flip the image vertically
     std::vector<unsigned char> rgba_pixels(data.pixels.size());
     const unsigned int row_size = data.width * 4;
@@ -112,6 +117,7 @@ std::unique_ptr<CompressedImageBuffer> compress_thumbnail_jpg(const ThumbnailDat
     out->size = size_t(compressed_data_size);
     ::memcpy(out->data, (const void*)compressed_data.data(), out->size);
     return out;
+#endif
 }
 
 std::unique_ptr<CompressedImageBuffer> compress_thumbnail_qoi(const ThumbnailData &data)
