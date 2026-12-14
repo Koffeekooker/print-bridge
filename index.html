@@ -21,10 +21,29 @@
       --accent: #ff8a1f;      /* orange like a hotend */
       --ok: #3ecf7a;
       --bad: #ff5a5a;
+      --glass: rgba(30,35,43,.88);
+      --warn-bg: #3a1d1d;
       --safe-b: env(safe-area-inset-bottom, 0px);
       --safe-t: env(safe-area-inset-top, 0px);
     }
+    /* Light theme ("Hell"): Bauhaus paper colours */
+    :root[data-theme="light"] {
+      --bg: #efece5; --panel: #fbfaf7; --panel2: #e8e4db; --line: #d3cdc1;
+      --text: #1a1a1a; --muted: #6b665d; --accent: #d9541a; --ok: #1f8a4c; --bad: #c62828;
+      --glass: rgba(251,250,247,.92); --warn-bg: #fde7e4;
+    }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    .ic { display: inline-flex; line-height: 0; }
+    #bar button .ic svg { width: 26px; height: 26px; }
+    .iconbtn .ic svg { width: 22px; height: 22px; }
+
+    /* Splash screen */
+    #splash { position: fixed; inset: 0; z-index: 50; background: var(--bg); color: var(--text);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      transition: opacity .45s ease; }
+    #splash.hide { opacity: 0; pointer-events: none; }
+    #splash .name { font: 700 28px/1.1 system-ui, sans-serif; letter-spacing: .5px; }
+    #splash .ver { color: var(--muted); font-size: 14px; }
     html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
       font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
     button { font: inherit; color: inherit; }
@@ -45,7 +64,7 @@
 
     /* Dimension badge (always visible when a model is loaded) */
     #dims { position: fixed; left: 12px; top: calc(var(--safe-t) + 62px); padding: 6px 10px;
-      background: rgba(30,35,43,.85); border: 1px solid var(--line); border-radius: 10px;
+      background: var(--glass); border: 1px solid var(--line); border-radius: 10px;
       font: 600 13px/1.3 ui-monospace, Menlo, monospace; display: none; }
     #dims .fit { font: 400 12px system-ui, sans-serif; }
     #dims .fit.ok { color: var(--ok); }  #dims .fit.bad { color: var(--bad); }
@@ -55,7 +74,7 @@
       padding: 6px 4px calc(var(--safe-b) + 6px); background: var(--panel); border-top: 1px solid var(--line); z-index: 5; }
     #bar button { flex: 1; background: none; border: 0; padding: 6px 0; display: flex; flex-direction: column;
       align-items: center; gap: 2px; font-size: 11px; color: var(--muted); }
-    #bar button span { font-size: 21px; line-height: 1; }
+    #bar button .ic { line-height: 0; }
     #bar button.on { color: var(--accent); }
     #bar button:disabled { opacity: .35; }
 
@@ -129,15 +148,17 @@
     #dims::after { content: " ⓘ"; color: var(--muted); font-weight: 400; }
 
     /* ---------- Chips for active modes, top right ---------- */
-    #activeBar { position: fixed; right: 12px; top: calc(var(--safe-t) + 62px); display: flex; flex-direction: column;
-      align-items: flex-end; gap: 6px; z-index: 3; max-width: 55vw; }
-    #activeBar button { border: 1px solid var(--accent); background: rgba(30,35,43,.9); color: var(--text);
+    /* row of chips directly below the dimensions badge (top set by JS) */
+    #activeBar { position: fixed; left: 12px; right: 12px; top: calc(var(--safe-t) + 62px); display: flex; flex-wrap: wrap;
+      gap: 6px; z-index: 3; pointer-events: none; }
+    #activeBar button { pointer-events: auto; }
+    #activeBar button { border: 1px solid var(--accent); background: var(--glass); color: var(--text);
       border-radius: 999px; padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
     #activeBar button b { color: var(--accent); margin-left: 6px; }
 
     /* ---------- Persistent mesh warning ---------- */
     #meshBanner { position: fixed; left: 10px; right: 10px; bottom: calc(var(--safe-b) + 70px); display: none;
-      align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: #3a1d1d;
+      align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--warn-bg);
       border: 1px solid var(--bad); font-size: 13px; z-index: 3; }
     #meshBanner.show { display: flex; }
     #meshBanner span { flex: 1; }
@@ -160,12 +181,18 @@
   </style>
 </head>
 <body>
+  <!-- Splash screen while the app starts -->
+  <div id="splash">
+    <img src="icons/icon-192.png" width="128" height="128" alt="" style="border-radius:28px">
+    <div class="name"><span class="appname">STL Viewer</span></div>
+    <div class="ver" id="splashVer"></div>
+  </div>
   <div id="view"></div>
 
   <div id="top">
     <div id="fileName"><span class="appname">STL Viewer</span><small>Keine Datei geöffnet</small></div>
-    <button class="iconbtn" id="btnSettings" title="Einstellungen">⚙</button>
-    <button class="iconbtn" id="btnFit" title="Einpassen">⤢</button>
+    <button class="iconbtn" id="btnSettings" title="Einstellungen"><span class="ic" data-icon="settings"></span></button>
+    <button class="iconbtn" id="btnFit" title="Einpassen"><span class="ic" data-icon="fit"></span></button>
   </div>
   <!-- Dimensions badge; tap = model info -->
   <div id="dims" title="Info"></div>
@@ -338,16 +365,21 @@
     <div class="row"><span class="lbl">Sprache</span><select id="langSel">
       <option value="auto">Automatisch</option><option value="de">Deutsch</option><option value="en">English</option>
     </select></div>
+    <div class="row"><span class="lbl">Farbschema</span>
+      <button class="chip" data-themesel="system">System</button>
+      <button class="chip" data-themesel="dark">Dunkel</button>
+      <button class="chip" data-themesel="light">Hell</button>
+    </div>
     <div class="row"><span class="lbl">Modellfarbe</span><input type="color" id="colorPick" value="#ff8a1f" title="Farbe"></div>
     <p class="hint" id="appVersion" style="text-align:center; margin-top:14px;"></p>
   </div>
 
   <div id="bar">
-    <button id="bOpen"><span>📂</span>Datei</button>
-    <button id="bView" disabled><span>👁</span>Ansicht</button>
-    <button id="bOrient" disabled><span>🧭</span>Ausrichten</button>
-    <button id="bCheck" disabled><span>🔍</span>Prüfen</button>
-    <button id="bMeasure" disabled><span>📐</span>Messen</button>
+    <button id="bOpen"><span class="ic" data-icon="file"></span>Datei</button>
+    <button id="bView" disabled><span class="ic" data-icon="view"></span>Ansicht</button>
+    <button id="bOrient" disabled><span class="ic" data-icon="orient"></span>Ausrichten</button>
+    <button id="bCheck" disabled><span class="ic" data-icon="check"></span>Prüfen</button>
+    <button id="bMeasure" disabled><span class="ic" data-icon="measure"></span>Messen</button>
   </div>
 
   <div id="toast"></div>
