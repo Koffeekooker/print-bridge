@@ -235,7 +235,15 @@
   <!-- ===== Sheet: orientation ===== -->
   <div class="sheet" id="sheetOrient">
     <h3>Ausrichten</h3>
+    <div class="row"><b id="orientOver"></b></div>
     <div class="row">
+      <span class="lbl">Überhang ab</span>
+      <button class="chip" data-over="45">45°</button>
+      <button class="chip" data-over="65">65°</button>
+      <b id="orientVal" style="margin-left:auto">45°</b>
+    </div>
+    <input type="range" id="orientRange" min="20" max="85" step="1" value="45">
+    <div class="row" style="margin-top:10px">
       <button class="chip" id="btnBest">Beste Lage</button>
       <button class="chip" id="btnLayFlat">Fläche aufs Bett</button>
     </div>
@@ -248,8 +256,10 @@
       <button class="chip" id="btnUndo">↶ Rückgängig</button>
       <button class="chip" id="btnResetRot">Lage zurücksetzen</button>
     </div>
-    <p class="hint">„Beste Lage“ sucht die Lage mit der kleinsten Überhangfläche (Grenze wie unter Prüfen → Überhang).
-      „Fläche aufs Bett“: Drahtgitter erscheint, dann die Fläche antippen. Die Lage wird pro Datei gemerkt.</p>
+    <p class="hint">Gezählt werden Flächen, die flacher als der eingestellte Winkel (von der Senkrechten) nach unten zeigen –
+      dieselbe Grenze wie unter Prüfen → Überhang. Flächen auf dem Bett zählen nicht.
+      „Beste Lage“ sucht die Lage mit der kleinsten Überhangfläche. „Fläche aufs Bett“: Drahtgitter erscheint, dann die Fläche antippen.
+      Die Lage wird pro Datei gemerkt.</p>
   </div>
 
   <!-- ===== Sheet: checks, with tabs ===== -->
