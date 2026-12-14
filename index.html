@@ -164,7 +164,9 @@
       <button class="chip" data-rot="z">Z +90°</button>
       <button class="chip" id="btnLayFlat">Fläche aufs Bett</button>
       <button class="chip" id="btnResetRot">Zurücksetzen</button>
+      <button class="chip" id="btnSaveStl">Als STL speichern</button>
     </div>
+    <p class="hint">Die Ausrichtung wird pro Datei gemerkt. „Als STL speichern“ legt eine neue, ausgerichtete Datei in „Downloads“ ab.</p>
     <p class="hint">„Fläche aufs Bett“: Drahtgitter erscheint, dann die Fläche antippen. Nochmal auf den Knopf = abbrechen.</p>
     <div id="partsBox" style="display:none">
       <h3 style="margin-top:14px">Teile <button class="chip" id="partsAll" style="float:right;padding:4px 10px;font-size:13px">Alle zeigen</button></h3>
@@ -175,7 +177,13 @@
 
   <!-- ===== Sheet: checks (overhangs, thin walls) ===== -->
   <div class="sheet" id="sheetCheck">
-    <h3>Überhänge</h3>
+    <h3>Mesh-Fehler</h3>
+    <div class="row"><button class="chip" id="tglErrors">Markieren</button></div>
+    <p class="hint"><span style="color:#ff2d2d">■</span> Loch (offene Kante) ·
+      <span style="color:#ff3df5">■</span> non-manifold ·
+      <span style="color:#ffe11a">■</span> verdrehte Fläche ·
+      <span style="color:#22e5ff">●</span> Dreieck ohne Fläche<br><b id="meshInfo"></b></p>
+    <h3 style="margin-top:14px">Überhänge</h3>
     <div class="row">
       <button class="chip" id="tglOver">Anzeigen</button>
       <button class="chip" data-over="45">45°</button>
@@ -214,15 +222,22 @@
 
   <!-- ===== Sheet: section cut ===== -->
   <div class="sheet" id="sheetCut">
-    <h3>Schnitt in Z</h3>
-    <div class="row" style="justify-content:space-between"><span>Höhe</span><b id="cutVal">–</b></div>
+    <h3>Schnitt</h3>
+    <div class="row">
+      <button class="chip" data-cutaxis="z">Z</button>
+      <button class="chip" data-cutaxis="x">X</button>
+      <button class="chip" data-cutaxis="y">Y</button>
+      <button class="chip" data-cutaxis="view">Ansicht</button>
+    </div>
+    <div class="row" style="justify-content:space-between"><span id="cutLbl">Position</span><b id="cutVal">–</b></div>
     <input type="range" id="cutRange" min="0" max="1000" value="1000">
     <div class="row" style="margin-top:10px">
       <button class="chip" id="cutDown">− 0,2</button>
       <button class="chip" id="cutUp">+ 0,2</button>
-      <button class="chip" id="cutOff">Aus</button>
+      <button class="chip" id="cutReset">Zurücksetzen</button>
     </div>
-    <p class="hint">Innenseiten erscheinen dunkelrot – so lassen sich Wandstärken und Hohlräume prüfen.</p>
+    <p class="hint">Z von oben, X von rechts, Y von vorne. „Ansicht“ schneidet quer zur aktuellen Blickrichtung –
+      danach kannst du das Modell frei drehen. Innenseiten erscheinen dunkelrot.</p>
   </div>
 
   <!-- ===== Sheet: recent files ===== -->
