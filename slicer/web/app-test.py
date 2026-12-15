@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""App test of the Print Bridge with the Mini-Slicer: run after every publish-print-bridge.sh,
+before committing. Uses Google Chrome without a window and the real app files of this repository.
+
+  - the app is served like GitHub Pages: plain files, no COOP/COEP headers
+  - the Print Bridge service (server/slicer_server.py) runs with a test configuration,
+    the CORE One is a stand-in for PrusaLink that only stores what it receives
+  - nothing leaves the Mac; everything runs on 127.0.0.1 and is stopped at the end
+
+What is checked (each line OK / FEHLER, exit code = number of failures):
+  service worker + cross-origin isolation, loading a model through the file dialog, the print
+  sheet with both ways, slicing on the phone (same moves as OrcaSlicer, thumbnails, no request
+  to the outside), preview, sending + printing via the Mac, slicing offline.
+
+usage: slicer/web/app-test.sh [MODEL.stl]   (the .sh sets up the Python environment once)
+"""
+import asyncio, http.server, json, os, re, socket, subprocess, sys, tempfile, threading, time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]                  # print-bridge
+TESTS = Path(os.path.expanduser('~/Projekte/slicer-tests'))
+MODEL = Path(sys.argv[1]) if len(sys.argv) > 1 else TESTS / 'parts' / 'cube20.stl'
+REFERENCE = TESTS / 'reference' / 'cube20'                  # Orca 2.5.3 G-code, phone start values
+CHROME = os.environ.get('CHROME', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+failures = 0
+
+
+def check(ok, text, detail=''):
+    global failures
+    failures += 0 if ok else 1
+    print(f"{'OK     ' if ok else 'FEHLER '} {text}{(' – ' + str(detail)) if detail else ''}", flush=True)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+def static_server(port):
+    """The repository's parent folder, like koffeekooker.github.io/<repo>/ (no COOP/COEP)."""
+    Quiet.extensions_map['.wasm'] = 'application/wasm'
+    Quiet.extensions_map['.js'] = 'text/javascript'
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', port),
+                                          lambda *a, **kw: Quiet(*a, directory=str(REPO.parent), **kw))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+class PrusaLink(http.server.BaseHTTPRequestHandler):
+    received = []
+
+    def do_PUT(self):
+        data = self.rfile.read(int(self.headers['Content-Length']))
+        PrusaLink.received.append({'path': self.path, 'bytes': len(data), 'key': self.headers.get('X-Api-Key'),
+                                   'print': self.headers.get('Print-After-Upload')})
+        self.send_response(201)
+        self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+def start_service(tmp, app_origin, mock_port):
+    port = free_port()
+    profiles = Path(os.path.expanduser('~/Projekte/orca-2.5.3/resources/profiles'))
+    cfg = tmp / 'config.toml'
+    cfg.write_text(f'''[server]
+host = "127.0.0.1"
+port = {port}
+token = "apptest"
+cert = ""
+key = ""
+jobs_dir = "{tmp / 'jobs'}"
+allowed_origins = ["{app_origin}"]
+profile_dirs = ["{profiles}"]
+
+[[printer]]
+id = "coreone"
+name = "CORE One"
+machine = "Prusa CORE One 0.4 nozzle"
+upload = "prusalink"
+host = "127.0.0.1:{mock_port}"
+api_key = "APPTEST"
+''')
+    proc = subprocess.Popen([sys.executable, str(REPO / 'server' / 'slicer_server.py'), '--config', str(cfg)],
+                            stdout=open(tmp / 'service.log', 'w'), stderr=subprocess.STDOUT)
+    for _ in range(50):
+        try:
+            socket.create_connection(('127.0.0.1', port), 0.2).close()
+            return proc, f'http://127.0.0.1:{port}'
+        except OSError:
+            time.sleep(0.2)
+    raise RuntimeError('Print Bridge service did not start: ' + (tmp / 'service.log').read_text()[-500:])
+
+
+def moves(text):
+    """G-code without comments, header, thumbnails and the settings block at the end."""
+    text = re.sub(r'; THUMBNAIL_BLOCK_START.*?; THUMBNAIL_BLOCK_END\n', '', text, flags=re.S)
+    text = text.split('; CONFIG_BLOCK_START')[0]
+    return [l.split(';')[0].rstrip() for l in text.splitlines() if l and not l.startswith(';')]
+
+
+async def main():
+    from playwright.async_api import async_playwright
+    tmp = Path(tempfile.mkdtemp(prefix='pb-apptest-'))
+    web_port, mock_port = free_port(), free_port()
+    web = static_server(web_port)
+    origin = f'http://127.0.0.1:{web_port}'
+    url = f'{origin}/{REPO.name}/'
+    mock = http.server.ThreadingHTTPServer(('127.0.0.1', mock_port), PrusaLink)
+    threading.Thread(target=mock.serve_forever, daemon=True).start()
+    service, service_url = start_service(tmp, origin, mock_port)
+    print(f'App {url}, Dienst {service_url}, Modell {MODEL.name}')
+    try:
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(executable_path=CHROME, headless=True)
+            ctx = await browser.new_context(viewport={'width': 412, 'height': 900}, locale='de-DE',
+                                            accept_downloads=True)
+            page = await ctx.new_page()
+            errors, requests = [], []
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+            page.on('request', lambda r: requests.append(r.url))
+
+            async def load_model():
+                await page.evaluate('document.getElementById("splash")?.classList.add("hide")')
+                await page.set_input_files('#fileInput', str(MODEL))
+                await page.wait_for_function('!document.getElementById("bPrint").disabled', timeout=30000)
+
+            async def open_print():
+                await page.click('#bPrint')
+                await page.wait_for_selector('#lsSlice', state='visible', timeout=20000)
+
+            async def slice_here():
+                await page.click('#lsSlice')
+                await page.wait_for_selector('#lsResult', state='visible', timeout=600000)
+                return await page.inner_text('#lsResTable')
+
+            # 1. service worker: slicer cached, page isolated after the first reload
+            await page.goto(url)
+            await page.wait_for_function('navigator.serviceWorker.controller !== null || '
+                                         'navigator.serviceWorker.ready.then(() => false)', timeout=60000)
+            keys = []
+            for _ in range(240):
+                keys = await page.evaluate('caches.keys()')
+                if any(k.startswith('printbridge.slicer-') for k in keys) and \
+                        await page.evaluate('navigator.serviceWorker.controller !== null'):
+                    break
+                await asyncio.sleep(0.5)
+            check(any(k.startswith('printbridge.slicer-') for k in keys), 'Slicer im Offline-Speicher', keys)
+            await page.evaluate(f"localStorage.setItem('printbridge.slicer', JSON.stringify("
+                                f"{{url: '{service_url}', token: 'apptest', last: {{}}, where: 'local'}}))")
+            await page.reload()
+            await page.wait_for_timeout(1500)
+            check(await page.evaluate('self.crossOriginIsolated'), 'Seite isoliert (COOP/COEP vom Service Worker)')
+
+            # 2. viewer + print sheet
+            await load_model()
+            check(True, 'Modell über den Dateidialog geladen')
+            await open_print()
+            tabs = await page.eval_on_selector_all('[data-where]', 'b => b.map(x => x.dataset.where + (x.classList.contains("on") ? "*" : ""))')
+            check(tabs == ['local*', 'mac'], 'Reiter „Hier rechnen“ / „An Mac senden“', tabs)
+
+            # 3. slicing on the phone
+            n0 = len(requests)
+            t0 = time.time()
+            table = await slice_here()
+            check('Schichten' in table, f'Hier gesliced in {time.time() - t0:.1f} s', table.replace('\n', ' | '))
+            outside = [u for u in requests[n0:] if not u.startswith(origin)]
+            check(not outside, 'Keine Anfrage nach außen beim Slicen', outside[:3])
+            async with page.expect_download() as d:
+                await page.click('#lsDownload')
+            gfile = tmp / (await d.value).suggested_filename
+            await (await d.value).save_as(gfile)
+            gcode = gfile.read_text()
+            thumbs = re.findall(r'; thumbnail\w* begin (\d+x\d+)', gcode)
+            check(len(thumbs) == 5, 'Vorschaubilder fürs Display', thumbs)
+            ref = sorted(REFERENCE.glob('*.gcode'))
+            if MODEL.name == 'cube20.stl' and ref:
+                a, b = moves(ref[0].read_text()), moves(gcode)
+                diff = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), None)
+                check(len(a) == len(b) and diff is None, 'Gleiche Bewegungen wie OrcaSlicer 2.5.3',
+                      f'{len(a)}/{len(b)} Zeilen' + (f', erste Abweichung Zeile {diff}' if diff is not None else ''))
+
+            # 4. preview
+            await page.click('#lsPreview')
+            await page.wait_for_selector('#gcPrev.show', timeout=30000)
+            check(True, 'Vorschau', await page.inner_text('#gcLayer'))
+            await page.click('#gcClose')
+
+            # 5. send and print via the Mac
+            await page.click('#lsSend')
+            await page.wait_for_function("document.getElementById('toast').classList.contains('show') && "
+                                         "!document.getElementById('busy').classList.contains('show')", timeout=60000)
+            check(len(PrusaLink.received) == 1 and PrusaLink.received[0]['print'] == '?0',
+                  'An Drucker senden', await page.inner_text('#toast'))
+            await page.click('#lsSendPrint')
+            await page.click('#lsSendPrint')
+            await page.wait_for_function("document.getElementById('toast').textContent.includes('gestartet')", timeout=60000)
+            check(len(PrusaLink.received) == 2 and PrusaLink.received[1]['print'] == '?1',
+                  'Senden und drucken (zweimal tippen)', await page.inner_text('#toast'))
+
+            # 6. the Mac way is still there
+            await page.click('[data-where="mac"]')
+            check(await page.is_visible('#printMain') and not await page.is_visible('#printLocal'), 'Reiter „An Mac senden“')
+            await page.click('[data-where="local"]')
+
+            # 7. offline: web server stopped, the app comes from the service worker
+            web.shutdown()
+            web.server_close()
+            await page.reload()
+            await page.wait_for_timeout(1500)
+            await load_model()
+            await open_print()
+            t0 = time.time()
+            table = await slice_here()
+            check('Schichten' in table, f'Offline gesliced in {time.time() - t0:.1f} s')
+
+            check(not errors, 'Keine Fehler in der Konsole', errors[:3])
+            await browser.close()
+    finally:
+        service.terminate()
+        mock.shutdown()
+    print('Alles in Ordnung.' if not failures else f'{failures} Fehler.')
+    sys.exit(failures)
+
+
+asyncio.run(main())

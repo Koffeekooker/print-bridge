@@ -62,7 +62,8 @@ python3 web/serve.py build/web 8766 # Testserver mit COOP/COEP-Kopfzeilen: http:
 bash web/install-app.sh             # in die App: ../vendor/slicer/ und ../sw-slicer.js
 ```
 
-Danach im Repo stl-viewer `./publish-print-bridge.sh ../print-bridge`. Die Oberfläche („Hier rechnen“,
+Danach im Repo stl-viewer `./publish-print-bridge.sh ../print-bridge` und hier `bash web/app-test.sh`
+(App-Test: Service Worker, Slicen wie Orca, Vorschaubilder, Vorschau, Senden, offline). Die Oberfläche („Hier rechnen“,
 Vorschau, Senden) liegt dort in `src/slice-local.js` und `src/gcode-preview.js` und kommt nur in den
 Print-Bridge-Build. `CMake -DMINISLICER_PROFILING=ON` behält die Funktionsnamen (Fehlersuche, +4,5 MB).
 

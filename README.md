@@ -26,3 +26,5 @@ Handy (Print Bridge)  ──HTTPS, Heimnetz/WireGuard──▶  Mac (Dienst + Or
 - **Mini-Slicer**: Quellcode und Build in `slicer/`; `slicer/web/install-app.sh` legt das fertige
   Modul nach `vendor/slicer/` (rund 14 MB) und erzeugt `sw-slicer.js` (Service-Worker-Teil:
   COOP/COEP-Kopfzeilen für die Threads, eigener Offline-Speicher für den Slicer).
+- **App-Test** nach jedem Veröffentlichen, vor dem Commit: `bash slicer/web/app-test.sh` (auf dem Mac,
+  Chrome ohne Fenster, Mac-Dienst mit Testkonfiguration und PrusaLink-Ersatz; alle Zeilen `OK`).
