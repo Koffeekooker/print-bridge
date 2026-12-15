@@ -19,6 +19,7 @@
 #include <boost/log/trivial.hpp>
 #include <tbb/task_arena.h>
 #include <mutex>
+#include <atomic>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #include <pthread.h>
@@ -133,6 +134,13 @@ static void report_progress(int percent, const std::string &text)
 // The running job, for minislicer_cancel() (called from another thread)
 static std::mutex g_print_mutex;
 static Print     *g_print = nullptr;
+// A cancel can come before the Print exists (loading the STL, placing it): remember it
+// for the whole job, otherwise it is lost and the job runs to the end (Etappe 5, phone).
+static std::atomic<bool> g_cancel_requested{false};
+static void throw_if_cancel_requested()
+{
+    if (g_cancel_requested.load(std::memory_order_acquire)) throw CanceledException();
+}
 
 static int run(int argc, char **argv)
 {
@@ -192,13 +200,16 @@ static int run(int argc, char **argv)
             config.normalize_fdm();
         }
 
+        throw_if_cancel_requested();
         Model model = load_stl_model(stl);
+        throw_if_cancel_requested();
         if (model.objects.size() != 1)
             throw Slic3r::RuntimeError("expected exactly one object");
         ModelObject *obj = model.objects.front();
         obj->ensure_on_bed();
 
         place_on_bed(model, config);
+        throw_if_cancel_requested();
 
         Print print;
         struct Registration {
@@ -216,6 +227,10 @@ static int run(int argc, char **argv)
         print.set_status_callback([](const PrintBase::SlicingStatus &s) {
             if (!s.text.empty()) report_progress(s.percent, s.text);
         });
+        {   // a cancel that came in before g_print was registered (or before apply())
+            std::lock_guard<std::mutex> l(g_print_mutex);
+            if (g_cancel_requested.load(std::memory_order_acquire)) print.cancel();
+        }
         print.process();
         GCodeProcessorResult result;
         print.export_gcode(out, &result, thumbs_dir.empty() ? nullptr : thumbnails_from_dir(thumbs_dir));
@@ -237,6 +252,7 @@ static int run(int argc, char **argv)
 extern "C" EMSCRIPTEN_KEEPALIVE void minislicer_cancel()
 {
     std::lock_guard<std::mutex> l(g_print_mutex);
+    g_cancel_requested.store(true, std::memory_order_release);
     if (g_print != nullptr)
         g_print->cancel();
 }
@@ -246,6 +262,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void minislicer_cancel()
 extern "C" EMSCRIPTEN_KEEPALIVE int minislicer_start(int argc, char **argv)
 {
     std::vector<std::string> args(argv, argv + argc);
+    g_cancel_requested.store(false, std::memory_order_release);
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, 8 << 20);
