@@ -1,3 +1,4 @@
+importScripts('./sw-slicer.js');   // Mini-Slicer, added by publish-print-bridge.sh
 // =====================================================================
 //  Service worker: makes the app work offline and receives files that
 //  are shared to it from other Android apps ("Teilen" -> app).
@@ -7,7 +8,7 @@
 //  its own PREFIX. (publish-print-bridge.sh sets PREFIX and VERSION.)
 // =====================================================================
 const PREFIX = 'printbridge';
-const VERSION = PREFIX + '-v13-124ba176';   // set by publish-print-bridge.sh
+const VERSION = PREFIX + '-v13-ec55a6bd';   // set by publish-print-bridge.sh
 const SHARED = PREFIX + '-shared';       // inbox for files shared from other apps
 const APP_FILES = ['./', './index.html', './app.js', './repair-worker.js', './manifest.webmanifest',
                    './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',

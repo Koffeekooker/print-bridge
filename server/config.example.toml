@@ -10,6 +10,9 @@ token = "CHANGE-ME"                      # setzt install.sh automatisch
 cert  = "certs/server.pem"               # erzeugt install.sh mit mkcert
 key   = "certs/server-key.pem"
 orca_app = "/Applications/OrcaSlicer.app"
+# Orca 2.5.3 liefert die Systemprofile nur gepackt (.opc) – dann die JSON-Profile
+# desselben Orca-Tags angeben (Hersteller-Ordner + OrcaFilamentLibrary):
+# profile_dirs = ["~/Projekte/orca-2.5.3/resources/profiles"]
 # Nur diese Webseite darf den Dienst benutzen:
 allowed_origins = ["https://koffeekooker.github.io"]
 

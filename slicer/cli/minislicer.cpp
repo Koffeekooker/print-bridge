@@ -27,6 +27,7 @@
 #include <chrono>
 #include <clocale>
 #include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <string>
 
@@ -88,9 +89,32 @@ static Model load_stl_model(const std::string &input_file)
     return model;
 }
 
+// Thumbnails for the printer display: Orca's GUI renders them with OpenGL; the Mini-Slicer has no
+// renderer, so the app renders the model and leaves raw RGBA images (rows bottom-up, like
+// glReadPixels) as DIR/<W>x<H>.rgba. Orca's own code compresses and writes them (QOI/PNG).
+// Sizes without a file are left out.
+static ThumbnailsGeneratorCallback thumbnails_from_dir(const std::string &dir)
+{
+    return [dir](const ThumbnailsParams &params) {
+        ThumbnailsList list;
+        for (const Vec2d &size : params.sizes) {
+            const unsigned w = unsigned(size.x()), h = unsigned(size.y());
+            std::ifstream f(dir + "/" + std::to_string(w) + "x" + std::to_string(h) + ".rgba", std::ios::binary);
+            if (!f)
+                continue;
+            ThumbnailData d;
+            d.set(w, h);
+            f.read(reinterpret_cast<char *>(d.pixels.data()), std::streamsize(d.pixels.size()));
+            if (f.gcount() == std::streamsize(d.pixels.size()))
+                list.push_back(std::move(d));
+        }
+        return list;
+    };
+}
+
 static int usage()
 {
-    std::cerr << "usage: minislicer --printer P.json --process Q.json --filament F.json [--set key=value ...] [--threads N] -o OUT.gcode MODEL.stl\n"
+    std::cerr << "usage: minislicer --printer P.json --process Q.json --filament F.json [--set key=value ...] [--threads N] [--thumbnails DIR] -o OUT.gcode MODEL.stl\n"
                  "       minislicer --config-from-gcode FILE.gcode -o OUT.gcode MODEL.stl   (test: Orca's final settings)\n";
     return 2;
 }
@@ -113,7 +137,7 @@ static Print     *g_print = nullptr;
 static int run(int argc, char **argv)
 {
     std::setlocale(LC_ALL, "C");
-    std::string cfg_gcode, out, stl, printer_file, process_file, filament_file;
+    std::string cfg_gcode, out, stl, printer_file, process_file, filament_file, thumbs_dir;
     std::vector<std::pair<std::string, std::string>> overrides;
     int loglevel = 1, threads = 0;
     for (int i = 1; i < argc; ++i) {
@@ -131,6 +155,7 @@ static int run(int argc, char **argv)
         else if ((a == "-o" || a == "--output") && i + 1 < argc) out = argv[++i];
         else if (a == "--loglevel" && i + 1 < argc) loglevel = std::stoi(argv[++i]);
         else if (a == "--threads" && i + 1 < argc) threads = std::stoi(argv[++i]);
+        else if (a == "--thumbnails" && i + 1 < argc) thumbs_dir = argv[++i];
         else if (!a.empty() && a[0] != '-') stl = a;
         else return usage();
     }
@@ -193,7 +218,7 @@ static int run(int argc, char **argv)
         });
         print.process();
         GCodeProcessorResult result;
-        print.export_gcode(out, &result, nullptr);
+        print.export_gcode(out, &result, thumbs_dir.empty() ? nullptr : thumbnails_from_dir(thumbs_dir));
         auto t1 = std::chrono::steady_clock::now();
         std::cerr << "done in " << std::chrono::duration<double>(t1 - t0).count() << " s\n";
     } catch (const CanceledException &) {

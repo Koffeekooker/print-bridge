@@ -59,7 +59,12 @@ bash deps/build-deps.sh wasm        # einmalig, ~1 min, nach ~/Projekte/tools/de
 bash build-wasm.sh                  # build/wasm/minislicer.js + minislicer.wasm (~2,5 min)
 bash web/package.sh                 # build/web: Modul, Client, Profile (72 KB), Testseite, Testteile
 python3 web/serve.py build/web 8766 # Testserver mit COOP/COEP-Kopfzeilen: http://127.0.0.1:8766/test.html
+bash web/install-app.sh             # in die App: ../vendor/slicer/ und ../sw-slicer.js
 ```
+
+Danach im Repo stl-viewer `./publish-print-bridge.sh ../print-bridge`. Die Oberfläche („Hier rechnen“,
+Vorschau, Senden) liegt dort in `src/slice-local.js` und `src/gcode-preview.js` und kommt nur in den
+Print-Bridge-Build. `CMake -DMINISLICER_PROFILING=ON` behält die Funktionsnamen (Fehlersuche, +4,5 MB).
 
 Festlegungen für WebAssembly, alle mit dem Ziel „gleicher G-Code wie Orca auf dem Mac“:
 
@@ -89,6 +94,8 @@ minislicer --printer "Prusa CORE One 0.4 nozzle.json" --process "0.20mm STRUCTUR
 Die Profil-Dateien sind Orcas Systemprofile (`resources/profiles/Prusa/...`); ihre Vererbung wird aus dem
 Profilordner daneben aufgelöst, genau wie in Orca. `--set` entspricht einer Einstellung auf Orcas
 Kommandozeile. Weitere Schalter: `--threads N` (läuft in einer TBB-Arena dieser Größe), `--loglevel N`,
+`--thumbnails DIR` (Vorschaubilder fürs Druckerdisplay: rohe RGBA-Bilder `DIR/<B>x<H>.rgba`, Zeilen von
+unten nach oben; Orcas eigener Code schreibt sie als QOI/PNG, Größen laut Druckerprofil),
 `--config-from-gcode DATEI` (Test: Orcas Einstellungen aus einem G-Code übernehmen).
 
 Im Browser (`web/minislicer-client.js`):
@@ -96,6 +103,7 @@ Im Browser (`web/minislicer-client.js`):
 ```js
 import { slice, cancelSlice } from './minislicer-client.js';
 const r = await slice({ stl, name: 'teil.stl', settings: { filament: 'Generic PETG', infill: 25 },
+                        thumbnails: [{ w, h, rgba }],             // optional, Zeilen von unten
                         onProgress: (prozent, text) => ... });   // r.gcode, r.stats, r.seconds
 ```
 

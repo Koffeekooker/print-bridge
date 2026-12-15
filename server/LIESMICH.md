@@ -42,6 +42,15 @@ Modell öffnen → **🖨️ Drucken** → Adresse `https://<IP des Macs>:8443` 
 Schlüssel eingeben (zeigt `install.sh` am Ende an). Chrome fragt beim ersten Mal,
 ob die Seite auf Geräte im lokalen Netzwerk zugreifen darf → **Zulassen**.
 
+**Hier rechnen** (Mini-Slicer auf dem Handy): Zum Senden schickt die App den fertigen G-Code an
+`POST /api/gcode`; der Dienst prüft, ob er für das Druckerprofil dieses Druckers gesliced wurde
+(`printer_settings_id` im G-Code), legt ihn als Job ab und lädt ihn wie gewohnt hoch.
+
+**Orca 2.5.3:** Die mitgelieferten Systemprofile liegen nur noch gepackt vor (`.opc`). Dann in
+`config.toml` unter `[server]` die JSON-Profile desselben Orca-Tags eintragen, z. B.
+`profile_dirs = ["~/Projekte/orca-2.5.3/resources/profiles"]` (darin müssen die Hersteller-Ordner
+aller eingetragenen Drucker und `OrcaFilamentLibrary` liegen).
+
 ## Nützliches
 
 | Aufgabe | Befehl |

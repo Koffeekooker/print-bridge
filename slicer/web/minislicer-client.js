@@ -5,7 +5,8 @@
 //  responsive. (A wrapper worker would need nested workers, which the
 //  Claude app's browser does not start and which slow TBB down.)
 //
-//    const r = await slice({ stl, name, settings, onProgress });
+//    const r = await slice({ stl, name, settings, thumbnails, onProgress });
+//    // thumbnails = [{ w, h, rgba }]: RGBA rows bottom-up, for the printer display
 //    // r = { gcode: Uint8Array, stats, seconds }
 //    cancelSlice();   // the running slice() rejects with err.canceled
 // =====================================================================
@@ -47,7 +48,7 @@ function start(M, args) {
   return rc;
 }
 
-export async function slice({ stl, name = 'model.stl', settings = {}, threads = 0, onProgress } = {}) {
+export async function slice({ stl, name = 'model.stl', settings = {}, threads = 0, thumbnails = [], onProgress } = {}) {
   if (job) throw new Error('busy');
   const log = [];
   job = { log };
@@ -64,6 +65,12 @@ export async function slice({ stl, name = 'model.stl', settings = {}, threads = 
                   '--filament', file(names.filament)];
     for (const kv of orcaSettings(settings)) args.push('--set', kv);
     if (threads > 0) args.push('--threads', String(threads));
+    const thumbDir = '/work/thumbs';
+    if (thumbnails.length) {
+      M.FS.mkdirTree(thumbDir);
+      for (const { w, h, rgba } of thumbnails) M.FS.writeFile(`${thumbDir}/${w}x${h}.rgba`, rgba);
+      args.push('--thumbnails', thumbDir);
+    }
     args.push('-o', output, input);
     const rc = await new Promise((resolve, reject) => {
       job.done = resolve;
@@ -71,6 +78,7 @@ export async function slice({ stl, name = 'model.stl', settings = {}, threads = 
       if (start(M, args) !== 0) reject(new Error('could not start the slicing thread'));
     });
     M.FS.unlink(input);
+    for (const { w, h } of thumbnails) M.FS.unlink(`${thumbDir}/${w}x${h}.rgba`);
     if (rc === 3) throw Object.assign(new Error('canceled'), { canceled: true });
     if (rc !== 0) throw Object.assign(new Error(log.filter(l => l.startsWith('error')).join('\n') || 'slicing failed (' + rc + ')'), { log });
     const gcode = M.FS.readFile(output);

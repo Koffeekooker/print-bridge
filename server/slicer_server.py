@@ -40,7 +40,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from orca_profiles import ProfileIndex
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.0"
+VERSION = "1.1"
 
 # ======================================================================
 #  Configuration
@@ -349,6 +349,63 @@ async def slice_model(
     result = {"job": job, "file": fname, "size": final.stat().st_size,
               "slice_seconds": round(time.time() - started, 1),
               "printer": printer, "process": process, "filament": filament, **stats}
+    (work / "result.json").write_text(json.dumps(result, indent=1))
+    return result
+
+
+MAX_GCODE_BYTES = 300 * 1024 * 1024
+
+
+def gcode_machine(path: Path) -> str | None:
+    """Printer profile the G-code was sliced for (Orca's config block at the end)."""
+    with open(path, "rb") as f:
+        f.seek(max(0, path.stat().st_size - 400000))
+        tail = f.read().decode("utf-8", "replace")
+    m = re.search(r"^; printer_settings_id = (.+)$", tail, re.M)
+    return m.group(1).strip() if m else None
+
+
+@app.post("/api/gcode")
+async def upload_gcode(
+    gcode: UploadFile = File(...),
+    printer: str = Form(...),
+    name: str = Form("modell"),
+    process: str = Form(""),
+    filament: str = Form(""),
+    stats: str = Form("{}"),
+):
+    """G-code sliced on the phone ("Hier rechnen"): kept as a job like /api/slice,
+    then /api/jobs/{job}/send passes it on to the printer."""
+    p = printer_cfg(printer)
+    cleanup_jobs()
+    job = uuid.uuid4().hex[:12]
+    work = jobs_dir() / job
+    work.mkdir(parents=True)
+    proc_short = re.split(r"\s*@", process)[0] if process else "handy"
+    fname = f"{safe_name(Path(name).stem, 32)}_{safe_name(proc_short, 16)}.gcode"
+    final = work / fname
+    size = 0
+    with open(final, "wb") as f:
+        while chunk := await gcode.read(1 << 20):
+            size += len(chunk)
+            if size > MAX_GCODE_BYTES:
+                shutil.rmtree(work, ignore_errors=True)
+                raise HTTPException(413, "G-Code zu groß")
+            f.write(chunk)
+    machine = gcode_machine(final)
+    if machine is None:
+        shutil.rmtree(work, ignore_errors=True)
+        raise HTTPException(400, "Keine G-Code-Datei von Orca/Mini-Slicer")
+    if machine != p["machine"]:
+        shutil.rmtree(work, ignore_errors=True)
+        raise HTTPException(400, f"G-Code ist für „{machine}“, {p.get('name', printer)} ist „{p['machine']}“")
+    try:
+        st = json.loads(stats)
+    except ValueError:
+        st = {}
+    result = {"job": job, "file": fname, "size": size, "source": "phone",
+              "printer": printer, "process": process, "filament": filament,
+              **{k: st.get(k) for k in ("time_s", "weight_g", "length_m", "layers")}}
     (work / "result.json").write_text(json.dumps(result, indent=1))
     return result
 

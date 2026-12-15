@@ -103,6 +103,7 @@ if (EMSCRIPTEN)
     target_compile_options(crmath PRIVATE "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/mathlib/fenv-wasm.h")
 endif ()
 option(MINISLICER_CRMATH "use the correctly rounded math functions" ON)
+option(MINISLICER_PROFILING "WebAssembly: keep function names (debugging, +size)" OFF)
 
 # Command line front end (native) / browser module (WebAssembly)
 add_executable(minislicer cli/minislicer.cpp cli/cli_config.cpp)
@@ -119,7 +120,10 @@ if (EMSCRIPTEN)
         -sMALLOC=mimalloc -sINITIAL_MEMORY=256MB -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=8GB
         -sSTACK_SIZE=2MB -sDEFAULT_PTHREAD_STACK_SIZE=4MB
         "-sPTHREAD_POOL_SIZE=(globalThis.navigator?.hardwareConcurrency||4)+1"
-        -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 -sFORCE_FILESYSTEM=1 --profiling-funcs)
+        -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 -sFORCE_FILESYSTEM=1)
+    if (MINISLICER_PROFILING)
+        target_link_options(minislicer PRIVATE --profiling-funcs)
+    endif ()
 elseif (APPLE)
     target_link_options(minislicer PRIVATE -Wl,-dead_strip -Wl,-map,${CMAKE_CURRENT_BINARY_DIR}/minislicer.map)
 endif ()

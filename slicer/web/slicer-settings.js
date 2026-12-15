@@ -5,14 +5,18 @@
 // =====================================================================
 
 export const PRINTER = 'Prusa CORE One 0.4 nozzle';
+// Bed shown in the viewer (printable_area 250 x 220, printable_height 270)
+export const BED = { name: 'Prusa CORE One', x: 250, y: 220, z: 270 };
 export const PROCESSES = {
   STRUCTURAL: '0.20mm STRUCTURAL @CORE One 0.4',
   SPEED: '0.20mm SPEED @CORE One 0.4',
 };
 export const FILAMENTS = ['Generic PLA', 'Generic PLA Silk', 'Generic PETG', 'Generic ABS', 'Generic ASA', 'Generic TPU'];
 const FILAMENT_SUFFIX = ' @Prusa CORE One';
+// Printer display thumbnails, from the printer profile ("thumbnails"): rendered by the app
+export const THUMBNAILS = [[16, 16], [313, 173], [440, 240], [480, 240], [640, 480]];
 
-// Start values from the Lastenheft (the ranges are confirmed before Etappe 4)
+// Start values and ranges from the Lastenheft (Etappe 4: ranges as listed there)
 export const DEFAULTS = {
   filament: 'Generic PLA',
   process: 'STRUCTURAL',   // STRUCTURAL | SPEED
