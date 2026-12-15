@@ -159,6 +159,9 @@ async def main():
             await page.reload()
             await page.wait_for_timeout(1500)
             check(await page.evaluate('self.crossOriginIsolated'), 'Seite isoliert (COOP/COEP vom Service Worker)')
+            build = re.search(r"const VERSION = PREFIX \+ '-(v\d+)-([0-9a-f]{8})'", (REPO / 'sw.js').read_text())
+            splash = await page.inner_text('#splashVer')
+            check(build is not None and splash.endswith(f'{build[1]} · {build[2]}'), 'Version auf dem Startbildschirm', splash)
 
             # 2. viewer + print sheet
             await load_model()
