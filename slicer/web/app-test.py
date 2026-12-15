@@ -211,6 +211,24 @@ async def main():
             check(await page.is_visible('#printMain') and not await page.is_visible('#printLocal'), 'Reiter „An Mac senden“')
             await page.click('[data-where="local"]')
 
+            # 6b. no Mac yet: "An Mac senden" shows the connect form; "Abbrechen" must lead back to
+            #     "Hier rechnen", also when the print sheet is opened again (bug of 15.12.2026)
+            await page.evaluate("localStorage.setItem('printbridge.slicer', JSON.stringify({url: '', token: '', last: {}, where: 'local'}))")
+            await page.reload()
+            await page.wait_for_timeout(1500)
+            await load_model()
+            await open_print()
+            await page.click('[data-where="mac"]')
+            form = await page.is_visible('#printSetup')
+            await page.click('#slCancel')
+            back = await page.is_visible('#lsSlice') and not await page.is_visible('#printSetup')
+            await page.click('#bPrint')                        # close the sheet …
+            await page.wait_for_timeout(300)
+            await open_print()                                 # … and open it again
+            again = await page.is_visible('#lsSlice') and not await page.is_visible('#printSetup')
+            check(form and back and again, 'Ohne Mac: Abbrechen in „Mit dem Mac verbinden“ führt zu „Hier rechnen“',
+                  f'Maske {form}, zurück {back}, wieder geöffnet {again}')
+
             # 7. offline: web server stopped, the app comes from the service worker
             web.shutdown()
             web.server_close()
