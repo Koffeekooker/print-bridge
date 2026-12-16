@@ -72,8 +72,11 @@ export const DEFAULTS = {
   overAngle: 45,           // viewer overhang angle, measured from the vertical
   bedFirst: null,          // °C, bed for the first layer; null = from the filament profile
   bedOther: null,          // °C, bed for the other layers; null = from the filament profile
+  top: null,               // top shell layers; null = from the process profile
+  bottom: null,            // bottom shell layers; null = from the process profile
 };
 export const BED_RANGE = [0, 120];   // °C, what may be typed in for the bed
+export const SHELL_RANGE = [0, 10];  // top / bottom shell layers that may be chosen
 
 /** Settings made valid for their printer (unknown printer, process or values -> defaults). */
 export function normalize(settings) {
@@ -85,9 +88,9 @@ export function normalize(settings) {
   if (!INFILL_PATTERNS.includes(s.pattern)) s.pattern = DEFAULTS.pattern;
   if (!BRIM_WIDTHS.includes(Number(s.brimWidth))) s.brimWidth = DEFAULTS.brimWidth;
   if (!BRIM_GAPS.includes(Number(s.brimGap))) s.brimGap = DEFAULTS.brimGap;
-  for (const k of ['bedFirst', 'bedOther']) {
+  for (const [k, [lo, hi]] of [['bedFirst', BED_RANGE], ['bedOther', BED_RANGE], ['top', SHELL_RANGE], ['bottom', SHELL_RANGE]]) {
     const v = s[k] === null || s[k] === '' ? NaN : Number(s[k]);
-    s[k] = Number.isInteger(v) && v >= BED_RANGE[0] && v <= BED_RANGE[1] ? v : null;
+    s[k] = Number.isInteger(v) && v >= lo && v <= hi ? v : null;
   }
   return s;
 }
@@ -116,6 +119,10 @@ export function orcaSettings(settings) {
   // bed temperature typed in on the phone (bedType is always "High Temp Plate" -> hot_plate_temp*)
   if (s.bedFirst !== null) sets.push(`hot_plate_temp_initial_layer=${s.bedFirst}`);
   if (s.bedOther !== null) sets.push(`hot_plate_temp=${s.bedOther}`);
+  // shell layers chosen on the phone: exactly that many. Orca would otherwise add layers up to
+  // the profile's minimum shell thickness (top 0.7 / bottom 0.5 mm in the Prusa profiles).
+  if (s.top !== null) sets.push(`top_shell_layers=${s.top}`, 'top_shell_thickness=0');
+  if (s.bottom !== null) sets.push(`bottom_shell_layers=${s.bottom}`, 'bottom_shell_thickness=0');
   return sets;
 }
 
@@ -157,6 +164,14 @@ export async function profileBed(settings) {
   const key = { 'High Temp Plate': 'hot_plate_temp', 'Textured PEI Plate': 'textured_plate_temp',
                 'Cool Plate': 'cool_plate_temp' }[PRINTERS[s.printer].bedType] || 'hot_plate_temp';
   return { first: first(f[key + '_initial_layer']), other: first(f[key]) };
+}
+
+/** Shell layers of the process profile: { top, bottom } as counts, plus the minimum thicknesses in mm. */
+export async function profileShells(settings) {
+  const s = normalize(settings);
+  const p = resolvePreset(await loadPack(), s.process);
+  return { top: first(p.top_shell_layers), bottom: first(p.bottom_shell_layers),
+           topMm: first(p.top_shell_thickness), bottomMm: first(p.bottom_shell_thickness) };
 }
 
 // Summary from the end of an Orca G-code: print time, filament, layers, bed temperatures

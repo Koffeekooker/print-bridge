@@ -1,13 +1,18 @@
 # Print Bridge
 
-Der **STL Viewer** mit zusätzlichem Knopf **Drucken** – nur für mich und meine Drucker:
+Der **STL Viewer** mit zusätzlichem Knopf **Slicen** – nur für mich und meine Drucker:
 Modell auf dem Handy öffnen, ansehen, prüfen, ausrichten – dann slicen und den G-Code
-direkt an den Drucker schicken. Ohne Cloud, ohne Portfreigabe. Zwei Wege:
+direkt an den Drucker schicken. Ohne Cloud, ohne Portfreigabe. Ein Menü mit allen
+Einstellungen, unten zwei Knöpfe:
 
-- **Hier rechnen:** das Handy slict selbst mit dem **Mini-Slicer** (OrcaSlicer 2.5.3 als
-  WebAssembly, Ordner [`slicer/`](slicer/README.md)), auch offline; zum Drucker geht der
-  G-Code über den Mac. Version 1: Prusa CORE One mit 0,4-mm-Düse.
-- **An Mac senden:** der Mac slict mit **OrcaSlicer** und lädt den G-Code hoch (alle Drucker).
+- **Hier slicen:** das Handy slict selbst mit dem **Mini-Slicer** (OrcaSlicer 2.5.3 als
+  WebAssembly, Ordner [`slicer/`](slicer/README.md)), auch offline. Drucker: Prusa CORE One
+  und CORE One L HF, jeweils 0,4-mm-Düse.
+- **Am Mac slicen:** der Mac slict mit **OrcaSlicer**, mit denselben Einstellungen; dazu die
+  Drucker, die nur der Mac kennt (`config.toml`, z. B. U1, MINI).
+
+Beide Wege enden in derselben Ergebniskarte: Vorschau, G-Code herunterladen, an den Drucker
+senden (über den Mac).
 
 ```
 Handy (Print Bridge)  ──HTTPS, Heimnetz/WireGuard──▶  Mac (Dienst + OrcaSlicer-CLI)

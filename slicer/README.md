@@ -3,7 +3,7 @@
 Rechenkern von **OrcaSlicer 2.5.3** (Tag `v2.5.3`, https://github.com/SoftFever/OrcaSlicer), abgespeckt auf das,
 was der Mini-Slicer braucht: eine STL slicen und G-Code schreiben, der Zeile für Zeile dem von Orca 2.5.3 entspricht.
 Er gehört nur zur Print Bridge (STL Viewer mit Slicing-Funktion) und wird später als WebAssembly dort eingebaut
-(„Hier rechnen“). Der STL Viewer bleibt die eigenständige Basis ohne Slicer.
+(„Hier slicen“). Der STL Viewer bleibt die eigenständige Basis ohne Slicer.
 
 ## Lizenz und Herkunft
 
@@ -63,8 +63,8 @@ bash web/install-app.sh             # in die App: ../vendor/slicer/ und ../sw-sl
 ```
 
 Danach im Repo stl-viewer `./publish-print-bridge.sh ../print-bridge` und hier `bash web/app-test.sh`
-(App-Test: Service Worker, Slicen wie Orca, Vorschaubilder, Vorschau, Senden, offline). Die Oberfläche („Hier rechnen“,
-Vorschau, Senden) liegt dort in `src/slice-local.js` und `src/gcode-preview.js` und kommt nur in den
+(App-Test: Service Worker, Slicen wie Orca, Vorschaubilder, Vorschau, Senden, offline). Die Oberfläche (Menü „Slicen“
+mit „Hier slicen“ und „Am Mac slicen“, Vorschau, Senden) liegt dort in `src/slice-local.js` und `src/gcode-preview.js` und kommt nur in den
 Print-Bridge-Build. `CMake -DMINISLICER_PROFILING=ON` behält die Funktionsnamen (Fehlersuche, +4,5 MB).
 
 Festlegungen für WebAssembly, alle mit dem Ziel „gleicher G-Code wie Orca auf dem Mac“:

@@ -8,9 +8,10 @@ before committing. Uses Google Chrome without a window and the real app files of
   - nothing leaves the Mac; everything runs on 127.0.0.1 and is stopped at the end
 
 What is checked (each line OK / FEHLER, exit code = number of failures):
-  service worker + cross-origin isolation, loading a model through the file dialog, the print
-  sheet with both ways, slicing on the phone (same moves as OrcaSlicer, thumbnails, no request
-  to the outside), preview, sending + printing via the Mac, slicing offline.
+  service worker + cross-origin isolation, loading a model through the file dialog, the sheet
+  "Slicen" with "Hier slicen" and "Am Mac slicen", slicing on the phone (same moves as OrcaSlicer,
+  thumbnails, no request to the outside), preview, sending + printing via the Mac, the same
+  settings sliced on the Mac (same moves), a printer only the Mac knows, slicing offline.
 
 usage: slicer/web/app-test.sh [MODEL.stl]   (the .sh sets up the Python environment once)
 """
@@ -87,6 +88,12 @@ machine = "Prusa CORE One 0.4 nozzle"
 upload = "prusalink"
 host = "127.0.0.1:{mock_port}"
 api_key = "APPTEST"
+
+[[printer]]
+id = "mini"
+name = "Prusa MINI"
+machine = "Prusa MINI 0.4 nozzle"
+upload = "none"
 ''')
     proc = subprocess.Popen([sys.executable, str(REPO / 'server' / 'slicer_server.py'), '--config', str(cfg)],
                             stdout=open(tmp / 'service.log', 'w'), stderr=subprocess.STDOUT)
@@ -167,8 +174,11 @@ async def main():
             await load_model()
             check(True, 'Modell über den Dateidialog geladen')
             await open_print()
-            tabs = await page.eval_on_selector_all('[data-where]', 'b => b.map(x => x.dataset.where + (x.classList.contains("on") ? "*" : ""))')
-            check(tabs == ['local*', 'mac'], 'Reiter „Hier rechnen“ / „An Mac senden“', tabs)
+            await page.wait_for_timeout(1000)                # printers of the Mac arrive in the background
+            both = [await page.inner_text(b) for b in ('#lsSlice', '#lsMac')]
+            usable = [not await page.is_disabled(b) for b in ('#lsSlice', '#lsMac')]
+            check(both == ['Hier slicen', 'Am Mac slicen'] and all(usable) and not await page.query_selector('[data-where]'),
+                  'Ein Menü „Slicen“ mit „Hier slicen“ und „Am Mac slicen“', f'{both} {usable}')
 
             # 3. slicing on the phone
             n0 = len(requests)
@@ -209,19 +219,63 @@ async def main():
             check(len(PrusaLink.received) == 2 and PrusaLink.received[1]['print'] == '?1',
                   'Senden und drucken (zweimal tippen)', await page.inner_text('#toast'))
 
-            # 6. the Mac way is still there
-            await page.click('[data-where="mac"]')
-            check(await page.is_visible('#printMain') and not await page.is_visible('#printLocal'), 'Reiter „An Mac senden“')
-            await page.click('[data-where="local"]')
+            # 6. the same settings on the Mac: changed shells, infill, brim -> same moves as here
+            await page.select_option('#lsTop', '2')
+            await page.select_option('#lsBottom', '6')
+            await page.select_option('#lsInfill', '20')
+            await page.click('[data-lsbrim="3"]')
+            shell_hint = await page.inner_text('#lsShellHint')
+            here = await slice_here()
+            async with page.expect_download() as d:
+                await page.click('#lsDownload')
+            g_here = tmp / ('here-' + (await d.value).suggested_filename)
+            await (await d.value).save_as(g_here)
+            await page.click('#lsMac')
+            await page.wait_for_selector('#lsResult', state='visible', timeout=600000)
+            on_mac = await page.inner_text('#lsResTable')
+            async with page.expect_download() as d:
+                await page.click('#lsDownload')
+            g_mac = tmp / ('mac-' + (await d.value).suggested_filename)
+            await (await d.value).save_as(g_mac)
+            th, tm = g_here.read_text(), g_mac.read_text()
+            same = moves(th) == moves(tm)
+            keys = all(f'; {k} = {v}' in t for t in (th, tm) for k, v in
+                       (('top_shell_layers', 2), ('top_shell_thickness', 0), ('bottom_shell_layers', 6), ('sparse_infill_density', '20%')))
+            check(same and keys and 'Mac' in on_mac and 'Handy' in here and 'Mindestdicke' in shell_hint,
+                  'Deck 2, Boden 6, Infill 20 %, Brim 3 mm: hier und am Mac gleiche Bewegungen',
+                  f'Bewegungen gleich {same}, Einstellungen im G-Code {keys}, {g_mac.name}')
+            await page.click('#lsSend')
+            await page.wait_for_function("document.getElementById('toast').classList.contains('show') && "
+                                         "!document.getElementById('busy').classList.contains('show')", timeout=60000)
+            check(len(PrusaLink.received) == 3 and PrusaLink.received[2]['print'] == '?0',
+                  'Am Mac gesliced, an den Drucker gesendet', await page.inner_text('#toast'))
+            await page.select_option('#lsTop', '')
+            await page.select_option('#lsBottom', '')
+            await page.select_option('#lsInfill', '15')
+            await page.click('[data-lsbrim="0"]')
+            # a printer only the Mac knows (MINI in the test configuration): only "Am Mac slicen"
+            await page.select_option('#lsPrn', 'mac:mini')
+            locked = await page.is_disabled('#lsSlice') and not await page.is_disabled('#lsMac')
+            mini_procs = await page.eval_on_selector_all('#lsProc option', 'o => o.length')
+            await page.click('#lsMac')
+            await page.wait_for_selector('#lsResult', state='visible', timeout=600000)
+            async with page.expect_download() as d:
+                await page.click('#lsDownload')
+            gm = tmp / ('mini-' + (await d.value).suggested_filename)
+            await (await d.value).save_as(gm)
+            mini_ok = '; printer_settings_id = Prusa MINI 0.4 nozzle' in gm.read_text()
+            check(locked and mini_procs > 0 and mini_ok, 'Nur-Mac-Drucker (MINI): Hier slicen gesperrt, am Mac gesliced',
+                  f'gesperrt {locked}, {mini_procs} Profile, G-Code MINI {mini_ok}')
+            await page.select_option('#lsPrn', 'coreone')
 
-            # 6b. no Mac yet: "An Mac senden" shows the connect form; "Abbrechen" must lead back to
-            #     "Hier rechnen", also when the print sheet is opened again (bug of 15.12.2026)
+            # 6b. no Mac yet: "Am Mac slicen" shows the connect form; "Abbrechen" must lead back to
+            #     the settings, also when the sheet is opened again (bug of 15.12.2026)
             await page.evaluate("localStorage.setItem('printbridge.slicer', JSON.stringify({url: '', token: '', last: {}, where: 'local'}))")
             await page.reload()
             await page.wait_for_timeout(1500)
             await load_model()
             await open_print()
-            await page.click('[data-where="mac"]')
+            await page.click('#lsMac')
             form = await page.is_visible('#printSetup')
             await page.click('#slCancel')
             back = await page.is_visible('#lsSlice') and not await page.is_visible('#printSetup')
@@ -229,7 +283,7 @@ async def main():
             await page.wait_for_timeout(300)
             await open_print()                                 # … and open it again
             again = await page.is_visible('#lsSlice') and not await page.is_visible('#printSetup')
-            check(form and back and again, 'Ohne Mac: Abbrechen in „Mit dem Mac verbinden“ führt zu „Hier rechnen“',
+            check(form and back and again, 'Ohne Mac: Abbrechen in „Mit dem Mac verbinden“ führt zurück zu „Slicen“',
                   f'Maske {form}, zurück {back}, wieder geöffnet {again}')
 
             # 6c. version 1.1: second printer, profiles, infill pictures, brim, rotation (Mac connected again)
@@ -282,8 +336,8 @@ async def main():
             check(same and prn, 'CORE One L HF: gleiche Bewegungen wie OrcaSlicer 2.5.3',
                   f'{gfile.name}, Bewegungen gleich {same}, Druckerprofil {prn}')
             hint = await page.inner_text('#lsSendHint')
-            check('nicht in der Mac-Konfiguration' in hint and not await page.is_visible('#lsSend'),
-                  'CORE One L HF ohne Mac-Eintrag: nur Herunterladen', hint)
+            check('nicht in der Mac-Konfiguration' in hint and not await page.is_visible('#lsSend')
+                  and await page.is_disabled('#lsMac'), 'CORE One L HF ohne Mac-Eintrag: nur Herunterladen, Am Mac slicen gesperrt', hint)
             await page.select_option('#lsPrn', 'coreone')
             await page.click('#bPrint')                       # close the print sheet
             await page.wait_for_timeout(300)

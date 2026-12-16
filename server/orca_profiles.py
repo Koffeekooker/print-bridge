@@ -99,22 +99,27 @@ class ProfileIndex:
         return None
 
     def merged(self, preset: Preset) -> dict:
-        """All settings of a preset with its parents merged in."""
+        """All settings of a preset resolved like Orca's PresetBundle: the parent
+        ("inherits"), then each "include" template in order, then the preset's own keys."""
         key = (preset.vendor, preset.name)
-        if key in self._merged_cache:
-            return self._merged_cache[key]
-        chain, seen, p = [], set(), preset
-        while p is not None and p.name not in seen:
-            seen.add(p.name)
-            chain.append(p)
-            parent = p.data.get("inherits", "")
-            p = self.find(parent, p.vendor or self._vendor_of(p)) if parent else None
-        result: dict = {}
-        for p in reversed(chain):          # oldest ancestor first, child last
-            result.update(p.data)
-        result["name"] = preset.name
-        self._merged_cache[key] = result
-        return result
+        if key not in self._merged_cache:
+            result = self._resolve(preset, set())
+            result["name"] = preset.name
+            self._merged_cache[key] = result
+        return self._merged_cache[key]
+
+    def _resolve(self, p: Preset | None, seen: set) -> dict:
+        if p is None or (p.vendor, p.name) in seen:
+            return {}
+        seen.add((p.vendor, p.name))
+        vendor = p.vendor or self._vendor_of(p)
+        parent = p.data.get("inherits", "")
+        out = self._resolve(self.find(parent, vendor), seen) if parent else {}
+        inc = p.data.get("include") or []
+        for name in [inc] if isinstance(inc, str) else inc:
+            out.update(self._resolve(self.find(name, vendor), seen))
+        out.update(p.data)
+        return out
 
     def _vendor_of(self, p: Preset) -> str:
         """Vendor of a user preset = vendor of its system parent."""

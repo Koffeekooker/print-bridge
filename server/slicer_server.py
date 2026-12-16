@@ -40,7 +40,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from orca_profiles import ProfileIndex
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.1"
+VERSION = "1.2"
 
 # ======================================================================
 #  Configuration
@@ -243,7 +243,62 @@ def safe_name(name: str, maxlen: int = 40) -> str:
     return (name or "modell")[:maxlen]
 
 
-def process_with_overrides(process: str, opts: dict, workdir: Path) -> str:
+# Orca settings the app may send in "sets" (the phone settings, slicer-settings.js orcaSettings).
+# Filament keys go into the filament preset, curr_bed_type is decided here (bed_type below).
+PROCESS_SET_KEYS = {
+    "wall_loops", "brim_type", "brim_width", "brim_object_gap", "sparse_infill_density",
+    "sparse_infill_pattern", "enable_support", "support_type", "support_style",
+    "support_threshold_angle", "support_on_build_plate_only", "top_shell_layers",
+    "top_shell_thickness", "bottom_shell_layers", "bottom_shell_thickness",
+}
+FILAMENT_SET_KEYS = {
+    "hot_plate_temp", "hot_plate_temp_initial_layer", "textured_plate_temp",
+    "textured_plate_temp_initial_layer", "cool_plate_temp", "cool_plate_temp_initial_layer",
+}
+
+
+def parse_sets(sets: str) -> tuple[dict, dict]:
+    """'["wall_loops=3", ...]' -> (process changes, filament changes); unknown keys are refused."""
+    if not sets.strip():
+        return {}, {}
+    try:
+        items = json.loads(sets)
+        assert isinstance(items, list)
+    except (ValueError, AssertionError):
+        raise HTTPException(400, "sets: JSON-Liste erwartet")
+    proc, fil = {}, {}
+    for kv in items:
+        k, sep, v = str(kv).partition("=")
+        k = k.strip()
+        if not sep:
+            raise HTTPException(400, f"sets: „{kv}“ ist kein key=value")
+        if k in PROCESS_SET_KEYS:
+            proc[k] = v.strip()
+        elif k in FILAMENT_SET_KEYS:
+            fil[k] = [v.strip()]          # filament values are lists (one per extruder)
+        elif k != "curr_bed_type":
+            raise HTTPException(400, f"sets: „{k}“ wird nicht angenommen")
+    return proc, fil
+
+
+def preset_with_changes(preset, changes: dict, kind: str, workdir: Path) -> str:
+    """Returns the file for Orca: the system preset itself, or with changes a
+    self-contained user preset. Orca 2.5.3 finds the parent of a user preset only in its
+    data folder "system", which does not exist here (it ships its profiles packed, .opc)
+    -> error 251. So the inherits chain is resolved from profile_dirs (like flatten.py)."""
+    if not changes:
+        return str(preset.path)
+    data = dict(PROFILES.merged(preset))
+    for k in ("inherits", "setting_id", "include"):
+        data.pop(k, None)
+    data.update({"type": kind, "name": f"{preset.name} (Handy)", "from": "user",
+                 "instantiation": "true", **changes})
+    f = workdir / f"{kind}.json"
+    f.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    return str(f)
+
+
+def process_with_overrides(process: str, opts: dict, workdir: Path, extra: dict | None = None) -> str:
     """Returns the file for --load-settings. Without changes: the system
     preset file itself. With changes: a self-contained user preset (parent settings merged in)."""
     preset = PROFILES.find(process)
@@ -269,19 +324,8 @@ def process_with_overrides(process: str, opts: dict, workdir: Path) -> str:
     walls = str(opts.get("walls", "")).strip()
     if walls.isdigit():
         changes["wall_loops"] = walls
-    if not changes:
-        return str(preset.path)
-    # Orca 2.5.3 finds the parent of a user preset only in its data folder "system", which does not
-    # exist here (Orca ships its profiles packed, .opc) -> error 251. So write one self-contained
-    # preset: the inherits chain resolved from profile_dirs, changes applied (as flatten.py in Etappe 1).
-    data = dict(PROFILES.merged(preset))
-    data.pop("inherits", None)
-    data.pop("setting_id", None)
-    data.update({"type": "process", "name": f"{process} (Handy)", "from": "user",
-                 "instantiation": "true", **changes})
-    f = workdir / "process.json"
-    f.write_text(json.dumps(data, indent=1), encoding="utf-8")
-    return str(f)
+    changes.update(extra or {})
+    return preset_with_changes(preset, changes, "process", workdir)
 
 
 @app.post("/api/slice")
@@ -295,8 +339,13 @@ async def slice_model(
     infill: str = Form(""),
     walls: str = Form(""),
     name: str = Form("modell"),
+    sets: str = Form(""),
 ):
+    """Slice with Orca on the Mac. The app sends the same Orca settings as for the
+    Mini-Slicer in "sets" (JSON list of key=value); supports/brim/infill/walls are the
+    older form fields and still work."""
     p = printer_cfg(printer)
+    proc_sets, fil_sets = parse_sets(sets)
     machine = PROFILES.find(p["machine"])
     fil = PROFILES.find(filament, PROFILES.vendor_of(machine) if machine else "")
     if machine is None or fil is None:
@@ -307,12 +356,16 @@ async def slice_model(
     work = jobs_dir() / job
     out = work / "out"
     out.mkdir(parents=True)
-    model_path = work / "model.stl"
+    # Orca names the object after the file (M486 labels, "cube20.stl_id_0_copy_0"); keep the
+    # phone's file name, as the Mini-Slicer does, so both ways give the same G-code
+    stem = re.sub(r'[\\/:\x00-\x1f]+', '_', Path(name).stem).strip(' .') or "model"
+    model_path = work / f"{stem[:80]}.stl"
     with open(model_path, "wb") as f:
         shutil.copyfileobj(model.file, f)
 
     process_file = process_with_overrides(
-        process, {"supports": supports, "brim": brim, "infill": infill, "walls": walls}, work)
+        process, {"supports": supports, "brim": brim, "infill": infill, "walls": walls}, work, proc_sets)
+    filament_file = preset_with_changes(fil, fil_sets, "filament", work)
     # Plate type: Orca picks the bed temperature by plate type. The Orca window uses the printer's
     # default_bed_type, else "High Temp Plate" (Preset::get_default_bed_type); the command line
     # would stay at "Cool Plate" and take the wrong temperature (e.g. 60 instead of 85 °C for PETG
@@ -327,7 +380,7 @@ async def slice_model(
         "--outputdir", str(out),
         "--curr-bed-type", bed_type,
         "--load-settings", f"{machine.path};{process_file}",
-        "--load-filaments", str(fil.path),
+        "--load-filaments", filament_file,
         str(model_path),
     ]
     (work / "command.txt").write_text(" ".join(f'"{c}"' if " " in c else c for c in cmd))
@@ -385,7 +438,7 @@ async def upload_gcode(
     filament: str = Form(""),
     stats: str = Form("{}"),
 ):
-    """G-code sliced on the phone ("Hier rechnen"): kept as a job like /api/slice,
+    """G-code sliced on the phone ("Hier slicen"): kept as a job like /api/slice,
     then /api/jobs/{job}/send passes it on to the printer."""
     p = printer_cfg(printer)
     cleanup_jobs()

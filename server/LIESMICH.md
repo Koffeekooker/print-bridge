@@ -38,13 +38,22 @@ mehr nicht.
 
 ## In der App
 
-Modell öffnen → **🖨️ Drucken** → Adresse `https://<IP des Macs>:8443` und den
+Modell öffnen → **🖨️ Slicen** → ⚙ Verbindung → Adresse `https://<IP des Macs>:8443` und den
 Schlüssel eingeben (zeigt `install.sh` am Ende an). Chrome fragt beim ersten Mal,
 ob die Seite auf Geräte im lokalen Netzwerk zugreifen darf → **Zulassen**.
 
-**Hier rechnen** (Mini-Slicer auf dem Handy): Zum Senden schickt die App den fertigen G-Code an
+**Am Mac slicen:** `POST /api/slice` bekommt neben Drucker, Prozess- und Filamentprofil die
+Einstellungen vom Handy als `sets` (JSON-Liste `key=value`, dieselben wie für den Mini-Slicer,
+z. B. `top_shell_layers=2`). Mit Änderungen schreibt der Dienst ein vollständiges Prozess- bzw.
+Filamentprofil (Eltern und `include`-Vorlagen aufgelöst), weil Orca 2.5.3 Elternprofile nur im
+eigenen Ordner `system` findet (sonst Fehler 251). Nur bekannte Schlüssel werden angenommen.
+
+**Hier slicen** (Mini-Slicer auf dem Handy): Zum Senden schickt die App den fertigen G-Code an
 `POST /api/gcode`; der Dienst prüft, ob er für das Druckerprofil dieses Druckers gesliced wurde
 (`printer_settings_id` im G-Code), legt ihn als Job ab und lädt ihn wie gewohnt hoch.
+
+**PrusaLink-Anmeldung:** `password` (Benutzer fest `maker`, HTTP Digest) wie am Drucker unter
+Einstellungen → Netzwerk → PrusaLink angezeigt; `api_key` nur für ältere Firmware ohne Passwort.
 
 **Orca 2.5.3:** Die mitgelieferten Systemprofile liegen nur noch gepackt vor (`.opc`). Dann in
 `config.toml` unter `[server]` die JSON-Profile desselben Orca-Tags eintragen, z. B.
