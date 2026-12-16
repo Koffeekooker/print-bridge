@@ -22,6 +22,9 @@ allowed_origins = ["https://koffeekooker.github.io"]
 #  upload   = "prusalink" (Prusa), "moonraker" (Klipper) oder "none"
 #  host     = Adresse des Druckers im Heimnetz
 #  api_key  = PrusaLink: Druckermenü → Einstellungen → Netzwerk → PrusaLink
+#  Optional: bed_type = Druckplatte wie in Orca ("High Temp Plate" = glattes PEI,
+#            "Textured PEI Plate", "Cool Plate" …); ohne Angabe wie im Orca-Fenster:
+#            default_bed_type des Druckerprofils, sonst "High Temp Plate".
 #  Optional: default_process, default_filament,
 #            filaments = [...] (feste Liste) oder filament_filter = ["PETG", ...]
 # ---------------------------------------------------------------------

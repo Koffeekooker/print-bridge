@@ -3,8 +3,14 @@
 //  onto OrcaSlicer 2.5.3 parameters. Everything else – layer heights included –
 //  comes unchanged from the system profiles. Shared by the slicer and the app.
 //
-//  A printer = its Orca machine profile, the process profiles offered for it and
-//  the filament profile Orca uses for each generic filament on that printer.
+//  A printer = its Orca machine profile, its plate type, the process profiles offered
+//  for it and the filament profile Orca uses for each generic filament on that printer.
+//
+//  Plate type: Orca takes the bed temperature from the filament by plate type
+//  (hot_plate_temp for "High Temp Plate", textured_plate_temp, cool_plate_temp …). The Orca
+//  window uses the printer's default_bed_type, else "High Temp Plate"
+//  (Preset::get_default_bed_type); without it the core stays at "Cool Plate" and takes the
+//  wrong temperature (60 instead of 85 °C for PETG on the CORE One). So it is always given.
 //  profiles/presets.txt must list every preset named here (make-bundle.py).
 // =====================================================================
 
@@ -16,6 +22,7 @@ export const PRINTERS = {
     machine: 'Prusa CORE One 0.4 nozzle',
     // bed shown in the viewer (printable_area 250 x 220, printable_height 270)
     bed: { name: 'Prusa CORE One', x: 250, y: 220, z: 270 },
+    bedType: 'High Temp Plate',        // no default_bed_type in the profile -> as in the Orca window
     processes: ['0.10mm FAST DETAIL @CORE One 0.4', '0.15mm STRUCTURAL @CORE One 0.4', '0.15mm SPEED @CORE One 0.4',
                 '0.20mm STRUCTURAL @CORE One 0.4', '0.20mm SPEED @CORE One 0.4'],
     process: '0.20mm STRUCTURAL @CORE One 0.4',
@@ -25,6 +32,7 @@ export const PRINTERS = {
     label: 'CORE One L · HF 0,4 mm',
     machine: 'Prusa CORE One L HF 0.4 nozzle',
     bed: { name: 'Prusa CORE One L', x: 300, y: 300, z: 331 },
+    bedType: 'High Temp Plate',        // no default_bed_type in the profile -> as in the Orca window
     processes: ['0.15mm SPEED @CORE One L HF 0.4', '0.20mm SPEED @CORE One L HF 0.4', '0.25mm SPEED @CORE One L HF 0.4',
                 '0.25mm STRUCTURAL @CORE One L HF 0.4', '0.28mm DRAFT @CORE One L HF 0.4'],
     process: '0.20mm SPEED @CORE One L HF 0.4',
@@ -79,6 +87,7 @@ const num = v => String(Number(Number(v).toFixed(4)));
 export function orcaSettings(settings) {
   const s = normalize(settings);
   const sets = [
+    `curr_bed_type=${PRINTERS[s.printer].bedType}`,
     `wall_loops=${Math.round(s.walls)}`,
     `brim_type=${s.brimWidth > 0 ? 'outer_only' : 'no_brim'}`,
     `brim_width=${num(s.brimWidth > 0 ? s.brimWidth : 5)}`,

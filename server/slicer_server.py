@@ -308,6 +308,11 @@ async def slice_model(
 
     process_file = process_with_overrides(
         process, {"supports": supports, "brim": brim, "infill": infill, "walls": walls}, work)
+    # Plate type: Orca picks the bed temperature by plate type. The Orca window uses the printer's
+    # default_bed_type, else "High Temp Plate" (Preset::get_default_bed_type); the command line
+    # would stay at "Cool Plate" and take the wrong temperature (e.g. 60 instead of 85 °C for PETG
+    # on the CORE One). config.toml may set bed_type per printer.
+    bed_type = p.get("bed_type") or PROFILES.merged(machine).get("default_bed_type") or "High Temp Plate"
     cmd = [
         orca_binary(),
         "--slice", "0",                 # all plates (we only have one)
@@ -315,6 +320,7 @@ async def slice_model(
         "--orient", "0",                # keep the orientation chosen on the phone
         "--export-statistics",          # plate_1.statistics.json: time, weight, length
         "--outputdir", str(out),
+        "--curr-bed-type", bed_type,
         "--load-settings", f"{machine.path};{process_file}",
         "--load-filaments", str(fil.path),
         str(model_path),
