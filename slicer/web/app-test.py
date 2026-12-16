@@ -232,6 +232,60 @@ async def main():
             check(form and back and again, 'Ohne Mac: Abbrechen in „Mit dem Mac verbinden“ führt zu „Hier rechnen“',
                   f'Maske {form}, zurück {back}, wieder geöffnet {again}')
 
+            # 6c. version 1.1: second printer, profiles, infill pictures, brim, rotation (Mac connected again)
+            await page.evaluate(f"localStorage.setItem('printbridge.slicer', JSON.stringify("
+                                f"{{url: '{service_url}', token: 'apptest', last: {{}}, where: 'local'}}))")
+            await page.reload()
+            await page.wait_for_timeout(1500)
+            await load_model()
+            await open_print()
+            await page.wait_for_timeout(1000)                # printers of the Mac arrive in the background
+            procs = await page.eval_on_selector_all('#lsProc option', 'o => o.map(x => x.textContent)')
+            pats = await page.eval_on_selector_all('[data-lspat]', 'b => b.map(x => x.dataset.lspat + (x.querySelector("svg") ? "+Bild" : ""))')
+            brims = await page.eval_on_selector_all('[data-lsbrim]', 'b => b.map(x => x.textContent)')
+            gap_hidden = not await page.is_visible('#lsGapRow')
+            await page.click('[data-lsbrim="3"]')
+            gap_shown = await page.is_visible('#lsGapRow')
+            await page.click('[data-lsbrim="0"]')
+            check(procs == ['0.10mm FAST DETAIL', '0.15mm STRUCTURAL', '0.15mm SPEED', '0.20mm STRUCTURAL', '0.20mm SPEED']
+                  and pats == ['crosshatch+Bild', 'gyroid+Bild', 'adaptivecubic+Bild'] and brims == ['Aus', '3 mm', '5 mm', '10 mm']
+                  and gap_hidden and gap_shown, 'Einstellungen 1.1 (Profile, Muster mit Bild, Brim mit Abstand)',
+                  f'{procs} {pats} {brims} Abstand {gap_hidden}/{gap_shown}')
+            await page.select_option('#lsPrn', 'coreonel_hf')
+            procs = await page.eval_on_selector_all('#lsProc option', 'o => o.map(x => x.textContent)')
+            check(await page.input_value('#lsProc') == '0.20mm SPEED @CORE One L HF 0.4' and len(procs) == 5,
+                  'CORE One L HF: Druckprofile', procs)
+            table = await slice_here()
+            async with page.expect_download() as d:
+                await page.click('#lsDownload')
+            gfile = tmp / (await d.value).suggested_filename
+            await (await d.value).save_as(gfile)
+            gl = gfile.read_text()
+            ref_l = sorted((TESTS / 'reference' / 'cube20-l').glob('*.gcode'))
+            same = bool(ref_l) and moves(ref_l[0].read_text()) == moves(gl)
+            check(same and 'printer_settings_id = "Prusa CORE One L HF 0.4 nozzle"' in gl,
+                  'CORE One L HF: gleiche Bewegungen wie OrcaSlicer 2.5.3', f'{gfile.name}, {table.splitlines()[0]}')
+            hint = await page.inner_text('#lsSendHint')
+            check('nicht in der Mac-Konfiguration' in hint and not await page.is_visible('#lsSend'),
+                  'CORE One L HF ohne Mac-Eintrag: nur Herunterladen', hint)
+            await page.select_option('#lsPrn', 'coreone')
+            await page.click('#bPrint')                       # close the print sheet
+            await page.wait_for_timeout(300)
+            # rotation: 45° about Z turns the 20 mm cube into 28.3 x 28.3 mm, Z− turns it back
+            await page.click('#bOrient')
+            await page.click('[data-rstep="45"]')
+            await page.click('[data-rot="z"][data-dir="1"]')
+            d45 = await page.inner_text('#dims')
+            await page.click('[data-rot="z"][data-dir="-1"]')
+            d0 = await page.inner_text('#dims')
+            await page.fill('#rotFree', '22,5')
+            await page.press('#rotFree', 'Enter')
+            free_on = await page.eval_on_selector('#rotFree', 'e => e.classList.contains("on")')
+            await page.click('[data-rstep="90"]')
+            check('X 28,3 · Y 28,3' in d45 and 'X 20,0 · Y 20,0' in d0 and free_on, 'Drehen um 45° und zurück, freier Winkel',
+                  f'{d45.splitlines()[0]} → {d0.splitlines()[0]}')
+            await page.click('#bOrient')
+
             # 7. offline: web server stopped, the app comes from the service worker
             web.shutdown()
             web.server_close()

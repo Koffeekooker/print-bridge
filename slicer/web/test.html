@@ -18,14 +18,14 @@
 <p id="env"></p>
 <fieldset><legend>Modell und Einstellungen</legend>
   <label>STL <input type="file" id="file" accept=".stl"></label><br>
-  <label>Filament <select id="filament"></select></label>
-  <label>Prozess <select id="process"><option>STRUCTURAL</option><option>SPEED</option></select></label><br>
-  <label>Erste Schicht <input type="number" id="firstLayer" step="0.02" min="0.1" max="0.3" value="0.2"> mm</label>
-  <label>Schichthöhe <input type="number" id="layerHeight" step="0.02" min="0.08" max="0.28" value="0.2"> mm</label>
-  <label>Wandlinien <input type="number" id="walls" min="1" max="6" value="3"></label><br>
-  <label>Brim <select id="brim"><option value="off">aus</option><option value="outer">außen</option><option value="outer_inner">außen und innen</option></select></label>
-  <label>Breite <input type="number" id="brimWidth" min="2" max="10" value="5"> mm</label>
-  <label>Infill <input type="number" id="infill" min="0" max="100" value="15"> %</label><br>
+  <label>Drucker <select id="printer"></select></label>
+  <label>Profil <select id="process"></select></label>
+  <label>Filament <select id="filament"></select></label><br>
+  <label>Wandlinien <input type="number" id="walls" min="1" max="6" value="3"></label>
+  <label>Brim <select id="brimWidth"></select> mm</label>
+  <label>Abstand <select id="brimGap"></select> mm</label><br>
+  <label>Infill <input type="number" id="infill" min="0" max="100" value="15"> %</label>
+  <label>Muster <select id="pattern"></select></label><br>
   <label>Stützen <select id="supports"><option value="off">aus</option><option value="bed">nur vom Druckbett</option><option value="everywhere">überall</option></select></label>
   <label>Überhangwinkel <input type="number" id="overAngle" min="20" max="80" value="45"> °</label><br>
   <button id="go">Slicen starten</button> <button id="cancel" disabled>Abbrechen</button>
@@ -36,21 +36,38 @@
 <div id="result"></div>
 <table id="table" hidden><thead><tr><th>Fall</th><th>Zeit</th><th>Druckzeit</th><th>Filament</th><th>Schichten</th></tr></thead><tbody></tbody></table>
 <script type="module">
-import { FILAMENTS, DEFAULTS } from './slicer-settings.js';
+import { FILAMENTS, DEFAULTS, PRINTERS, INFILL_PATTERNS, BRIM_WIDTHS, BRIM_GAPS, processLabel } from './slicer-settings.js';
 import { initSlicer, slice as runSlice, cancelSlice } from './minislicer-client.js';
 
 const $ = id => document.getElementById(id);
 $('env').textContent = `Kerne: ${navigator.hardwareConcurrency}, crossOriginIsolated: ${self.crossOriginIsolated}`;
 for (const f of FILAMENTS) $('filament').add(new Option(f));
+for (const k of Object.keys(PRINTERS)) $('printer').add(new Option(PRINTERS[k].label, k));
+for (const v of INFILL_PATTERNS) $('pattern').add(new Option(v));
+for (const v of BRIM_WIDTHS) $('brimWidth').add(new Option(v || 'aus', v));
+for (const v of BRIM_GAPS) $('brimGap').add(new Option(v, v));
+$('brimGap').value = DEFAULTS.brimGap;
+function fillProcesses() {
+  const P = PRINTERS[$('printer').value];
+  $('process').innerHTML = '';
+  for (const p of P.processes) $('process').add(new Option(processLabel(p), p, false, p === P.process));
+}
+$('printer').onchange = fillProcesses;
+fillProcesses();
 
-// The six reference cases (slicer-tests/scripts/cases.txt) as phone settings
+// The reference cases of version 1.1 (slicer-tests/scripts/cases.txt) as phone settings
 const CASES = {
   'cube20':         ['cube20.stl', {}],
   'benchy':         ['benchy.stl', {}],
   'benchy-organic': ['benchy.stl', { supports: 'everywhere' }],
   'kaffeeclip':     ['kaffeeclip-clip.stl', { filament: 'Generic PETG', infill: 25 }],
-  'boxhex':         ['boxhex-box.stl', { filament: 'Generic PETG', process: 'SPEED', brim: 'outer', brimWidth: 5 }],
-  'bunny-organic':  ['bunny.stl', { layerHeight: 0.16, walls: 2, supports: 'bed' }],
+  'boxhex':         ['boxhex-box.stl', { filament: 'Generic PETG', process: '0.20mm SPEED @CORE One 0.4', brimWidth: 5 }],
+  'bunny-organic':  ['bunny.stl', { process: '0.15mm STRUCTURAL @CORE One 0.4', walls: 2, supports: 'bed' }],
+  'benchy-gyroid':  ['benchy.stl', { process: '0.15mm SPEED @CORE One 0.4', pattern: 'gyroid', infill: 20 }],
+  'clip-adaptive':  ['kaffeeclip-clip.stl', { filament: 'Generic PETG', pattern: 'adaptivecubic', infill: 25 }],
+  'cube20-l':       ['cube20.stl', { printer: 'coreonel_hf' }],
+  'benchy-l-petg':  ['benchy.stl', { printer: 'coreonel_hf', filament: 'Generic PETG', process: '0.28mm DRAFT @CORE One L HF 0.4', brimWidth: 3, brimGap: 0.2 }],
+  'boxhex-l':       ['boxhex-box.stl', { printer: 'coreonel_hf', process: '0.25mm STRUCTURAL @CORE One L HF 0.4', pattern: 'adaptivecubic', brimWidth: 10, brimGap: 0 }],
 };
 
 initSlicer();
@@ -68,7 +85,10 @@ async function slice(stl, name, settings) {
 
 function settingsFromForm() {
   const s = {};
-  for (const k of Object.keys(DEFAULTS)) { const el = $(k); s[k] = el.type === 'number' ? Number(el.value) : el.value; }
+  for (const k of Object.keys(DEFAULTS)) {
+    const el = $(k); if (!el) continue;
+    s[k] = el.type === 'number' || ['brimWidth', 'brimGap'].includes(k) ? Number(el.value) : el.value;
+  }
   return s;
 }
 
