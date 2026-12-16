@@ -1,51 +1,90 @@
 // =====================================================================
-//  Mini-Slicer: the eight phone settings (Lastenheft, "Einstellungen am Handy")
-//  and how they map onto OrcaSlicer 2.5.3 parameters. Everything else comes
-//  unchanged from the system profiles. Shared by the slicer worker and the app.
+//  Mini-Slicer: the phone settings (Lastenheft, version 1.1) and how they map
+//  onto OrcaSlicer 2.5.3 parameters. Everything else – layer heights included –
+//  comes unchanged from the system profiles. Shared by the slicer and the app.
+//
+//  A printer = its Orca machine profile, the process profiles offered for it and
+//  the filament profile Orca uses for each generic filament on that printer.
+//  profiles/presets.txt must list every preset named here (make-bundle.py).
 // =====================================================================
 
-export const PRINTER = 'Prusa CORE One 0.4 nozzle';
-// Bed shown in the viewer (printable_area 250 x 220, printable_height 270)
-export const BED = { name: 'Prusa CORE One', x: 250, y: 220, z: 270 };
-export const PROCESSES = {
-  STRUCTURAL: '0.20mm STRUCTURAL @CORE One 0.4',
-  SPEED: '0.20mm SPEED @CORE One 0.4',
-};
-export const FILAMENTS = ['Generic PLA', 'Generic PLA Silk', 'Generic PETG', 'Generic ABS', 'Generic ASA', 'Generic TPU'];
-const FILAMENT_SUFFIX = ' @Prusa CORE One';
-// Printer display thumbnails, from the printer profile ("thumbnails"): rendered by the app
-export const THUMBNAILS = [[16, 16], [313, 173], [440, 240], [480, 240], [640, 480]];
+const GENERIC = ['Generic PLA', 'Generic PLA Silk', 'Generic PETG', 'Generic ABS', 'Generic ASA', 'Generic TPU'];
 
-// Start values and ranges from the Lastenheft (Etappe 4: ranges as listed there)
+export const PRINTERS = {
+  coreone: {
+    label: 'CORE One · 0,4 mm',
+    machine: 'Prusa CORE One 0.4 nozzle',
+    // bed shown in the viewer (printable_area 250 x 220, printable_height 270)
+    bed: { name: 'Prusa CORE One', x: 250, y: 220, z: 270 },
+    processes: ['0.10mm FAST DETAIL @CORE One 0.4', '0.15mm STRUCTURAL @CORE One 0.4', '0.15mm SPEED @CORE One 0.4',
+                '0.20mm STRUCTURAL @CORE One 0.4', '0.20mm SPEED @CORE One 0.4'],
+    process: '0.20mm STRUCTURAL @CORE One 0.4',
+    filaments: Object.fromEntries(GENERIC.map(f => [f, f + ' @Prusa CORE One'])),
+  },
+  coreonel_hf: {
+    label: 'CORE One L · HF 0,4 mm',
+    machine: 'Prusa CORE One L HF 0.4 nozzle',
+    bed: { name: 'Prusa CORE One L', x: 300, y: 300, z: 331 },
+    processes: ['0.15mm SPEED @CORE One L HF 0.4', '0.20mm SPEED @CORE One L HF 0.4', '0.25mm SPEED @CORE One L HF 0.4',
+                '0.25mm STRUCTURAL @CORE One L HF 0.4', '0.28mm DRAFT @CORE One L HF 0.4'],
+    process: '0.20mm SPEED @CORE One L HF 0.4',
+    // Orca 2.5.3 has a Prusa profile for this printer only for PLA; for the others Orca
+    // offers its general library profiles (OrcaFilamentLibrary, "@System")
+    filaments: {
+      'Generic PLA': 'Generic PLA @Prusa CORE One HF 0.4',
+      ...Object.fromEntries(GENERIC.slice(1).map(f => [f, f + ' @System'])),
+    },
+  },
+};
+export const FILAMENTS = GENERIC;
+// Printer display thumbnails, from the printer profiles ("thumbnails", same for both): rendered by the app
+export const THUMBNAILS = [[16, 16], [313, 173], [440, 240], [480, 240], [640, 480]];
+export const INFILL_PATTERNS = ['crosshatch', 'gyroid', 'adaptivecubic'];
+export const BRIM_WIDTHS = [0, 3, 5, 10];        // mm, 0 = no brim; always outer only
+export const BRIM_GAPS = [0, 0.1, 0.2];          // mm, brim_object_gap (profiles: 0.1)
+
+/** "0.20mm STRUCTURAL @CORE One 0.4" -> "0.20mm STRUCTURAL" */
+export const processLabel = p => p.replace(/\s*@.*$/, '');
+
 export const DEFAULTS = {
+  printer: 'coreone',
+  process: '',             // '' = the printer's default process
   filament: 'Generic PLA',
-  process: 'STRUCTURAL',   // STRUCTURAL | SPEED
-  firstLayer: 0.2,         // mm, 0.10 – 0.30
-  layerHeight: 0.2,        // mm, 0.08 – 0.28 in 0.02 steps
   walls: 3,                // 1 – 6 (Arachne)
-  brim: 'off',             // off | outer | outer_inner
-  brimWidth: 5,            // mm, 2 – 10
-  infill: 15,              // %, 0 – 100, Cross Hatch
+  brimWidth: 0,            // BRIM_WIDTHS
+  brimGap: 0.1,            // BRIM_GAPS
+  infill: 15,              // %, 0 – 100
+  pattern: 'crosshatch',   // INFILL_PATTERNS
   supports: 'off',         // off | bed (only from the build plate) | everywhere; organic
   overAngle: 45,           // viewer overhang angle, measured from the vertical
 };
 
-const BRIM = { off: 'no_brim', outer: 'outer_only', outer_inner: 'outer_and_inner' };
+/** Settings made valid for their printer (unknown printer, process or values -> defaults). */
+export function normalize(settings) {
+  const s = { ...DEFAULTS, ...settings };
+  if (!PRINTERS[s.printer]) s.printer = DEFAULTS.printer;
+  const P = PRINTERS[s.printer];
+  if (!P.processes.includes(s.process)) s.process = P.process;
+  if (!P.filaments[s.filament]) s.filament = DEFAULTS.filament;
+  if (!INFILL_PATTERNS.includes(s.pattern)) s.pattern = DEFAULTS.pattern;
+  if (!BRIM_WIDTHS.includes(Number(s.brimWidth))) s.brimWidth = DEFAULTS.brimWidth;
+  if (!BRIM_GAPS.includes(Number(s.brimGap))) s.brimGap = DEFAULTS.brimGap;
+  return s;
+}
+
 const num = v => String(Number(Number(v).toFixed(4)));
 
 // Phone settings -> Orca settings ("key=value", like --set on Orca's command line).
-// All eight are always given, exactly as in the reference tests (slicer-tests/scripts/mini.sh --app).
+// Always all of them, exactly as in the reference tests (slicer-tests/scripts/mini.sh --app).
 export function orcaSettings(settings) {
-  const s = { ...DEFAULTS, ...settings };
-  if (!BRIM[s.brim]) throw new Error('brim: ' + s.brim);
+  const s = normalize(settings);
   const sets = [
-    `initial_layer_print_height=${num(s.firstLayer)}`,
-    `layer_height=${num(s.layerHeight)}`,
     `wall_loops=${Math.round(s.walls)}`,
-    `brim_type=${BRIM[s.brim]}`,
-    `brim_width=${num(s.brimWidth)}`,
+    `brim_type=${s.brimWidth > 0 ? 'outer_only' : 'no_brim'}`,
+    `brim_width=${num(s.brimWidth > 0 ? s.brimWidth : 5)}`,
+    `brim_object_gap=${num(s.brimGap)}`,
     `sparse_infill_density=${num(s.infill)}%`,
-    'sparse_infill_pattern=crosshatch',
+    `sparse_infill_pattern=${s.pattern}`,
     `enable_support=${s.supports === 'off' ? 0 : 1}`,
     'support_type=tree(auto)',
     'support_style=organic',
@@ -58,10 +97,9 @@ export function orcaSettings(settings) {
 
 // Profile names for the three presets (looked up in the bundled profile index)
 export function presetNames(settings) {
-  const s = { ...DEFAULTS, ...settings };
-  if (!PROCESSES[s.process]) throw new Error('process: ' + s.process);
-  if (!FILAMENTS.includes(s.filament)) throw new Error('filament: ' + s.filament);
-  return { printer: PRINTER, process: PROCESSES[s.process], filament: s.filament + FILAMENT_SUFFIX };
+  const s = normalize(settings);
+  const P = PRINTERS[s.printer];
+  return { printer: P.machine, process: s.process, filament: P.filaments[s.filament] };
 }
 
 // Summary from the end of an Orca G-code: print time, filament, layers

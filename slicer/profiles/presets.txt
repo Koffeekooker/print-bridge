@@ -1,5 +1,8 @@
-# Presets shipped with the Mini-Slicer (type | Orca preset name), version 1: Prusa CORE One 0.4
+# Presets shipped with the Mini-Slicer (type | Orca preset name), version 1.1 (web/slicer-settings.js: PRINTERS)
 machine  | Prusa CORE One 0.4 nozzle
+process  | 0.10mm FAST DETAIL @CORE One 0.4
+process  | 0.15mm STRUCTURAL @CORE One 0.4
+process  | 0.15mm SPEED @CORE One 0.4
 process  | 0.20mm STRUCTURAL @CORE One 0.4
 process  | 0.20mm SPEED @CORE One 0.4
 filament | Generic PLA @Prusa CORE One
@@ -8,3 +11,15 @@ filament | Generic PETG @Prusa CORE One
 filament | Generic ABS @Prusa CORE One
 filament | Generic ASA @Prusa CORE One
 filament | Generic TPU @Prusa CORE One
+machine  | Prusa CORE One L HF 0.4 nozzle
+process  | 0.15mm SPEED @CORE One L HF 0.4
+process  | 0.20mm SPEED @CORE One L HF 0.4
+process  | 0.25mm SPEED @CORE One L HF 0.4
+process  | 0.25mm STRUCTURAL @CORE One L HF 0.4
+process  | 0.28mm DRAFT @CORE One L HF 0.4
+filament | Generic PLA @Prusa CORE One HF 0.4
+filament | Generic PLA Silk @System
+filament | Generic PETG @System
+filament | Generic ABS @System
+filament | Generic ASA @System
+filament | Generic TPU @System
