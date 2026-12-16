@@ -482,10 +482,17 @@ async def send_to_printer(job: str, request: Request):
         try:
             if kind == "prusalink":
                 # PrusaLink v1 API: PUT the raw file onto the USB stick
+                # Newer PrusaLink prefers HTTP Digest (user "maker" + the password shown on the
+                # printer); the older API key still works if no password is configured.
+                hdrs = {"Content-Type": "text/x.gcode", "Overwrite": "?1",
+                        "Print-After-Upload": "?1" if start else "?0"}
+                auth = None
+                if p.get("password"):
+                    auth = httpx.DigestAuth(p.get("username", "maker"), p["password"])
+                elif p.get("api_key"):
+                    hdrs["X-Api-Key"] = p["api_key"]
                 r = await client.put(
-                    f"{host}/api/v1/files/usb/{path.name}", content=data,
-                    headers={"X-Api-Key": p.get("api_key", ""), "Content-Type": "text/x.gcode",
-                             "Overwrite": "?1", "Print-After-Upload": "?1" if start else "?0"})
+                    f"{host}/api/v1/files/usb/{path.name}", content=data, headers=hdrs, auth=auth)
             elif kind == "moonraker":
                 # Moonraker (Klipper): multipart upload into the gcodes folder
                 headers = {"X-Api-Key": p["api_key"]} if p.get("api_key") else {}

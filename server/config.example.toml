@@ -21,7 +21,10 @@ allowed_origins = ["https://koffeekooker.github.io"]
 #  machine  = Name des Druckerprofils genau wie in Orca
 #  upload   = "prusalink" (Prusa), "moonraker" (Klipper) oder "none"
 #  host     = Adresse des Druckers im Heimnetz
-#  api_key  = PrusaLink: Druckermenü → Einstellungen → Netzwerk → PrusaLink
+#  password = PrusaLink (empfohlen, HTTP Digest): Druckermenü → Einstellungen → Netzwerk → PrusaLink,
+#             Benutzername ist fest "maker" (nur anders setzen mit username = "...");
+#             heißt das Feld am Drucker "API key", ist das trotzdem das Passwort
+#  api_key  = PrusaLink ohne Digest (älterer Weg, nur wenn kein password gesetzt ist)
 #  Optional: bed_type = Druckplatte wie in Orca ("High Temp Plate" = glattes PEI,
 #            "Textured PEI Plate", "Cool Plate" …); ohne Angabe wie im Orca-Fenster:
 #            default_bed_type des Druckerprofils, sonst "High Temp Plate".
@@ -46,7 +49,7 @@ name     = "CORE One"
 machine  = "Prusa CORE One 0.4 nozzle"
 upload   = "prusalink"
 host     = "192.168.178.XX"
-api_key  = "PRUSALINK-KEY"
+password = "PRUSALINK-PASSWORT"
 default_filament = "Generic PETG @Prusa CORE One"
 
 [[printer]]
@@ -56,7 +59,7 @@ name     = "Prusa MINI"
 machine  = "Prusa MINI 0.4 nozzle"
 upload   = "prusalink"
 host     = "192.168.178.XX"
-api_key  = "PRUSALINK-KEY"
+password = "PRUSALINK-PASSWORT"
 default_filament = "Generic PETG @Prusa"
 
 # Voron 0: erst eintragen, wenn das Orca-Profil zu deiner printer.cfg passt
