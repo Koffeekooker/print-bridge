@@ -245,8 +245,7 @@ def safe_name(name: str, maxlen: int = 40) -> str:
 
 def process_with_overrides(process: str, opts: dict, workdir: Path) -> str:
     """Returns the file for --load-settings. Without changes: the system
-    preset file itself. With changes: a small user preset that inherits
-    from it – exactly what Orca's GUI saves when you modify a preset."""
+    preset file itself. With changes: a self-contained user preset (parent settings merged in)."""
     preset = PROFILES.find(process)
     if preset is None:
         raise HTTPException(400, f"Prozessprofil „{process}“ nicht gefunden")
@@ -272,8 +271,14 @@ def process_with_overrides(process: str, opts: dict, workdir: Path) -> str:
         changes["wall_loops"] = walls
     if not changes:
         return str(preset.path)
-    data = {"type": "process", "name": f"{process} (Handy)", "inherits": process,
-            "from": "user", "instantiation": "true", **changes}
+    # Orca 2.5.3 finds the parent of a user preset only in its data folder "system", which does not
+    # exist here (Orca ships its profiles packed, .opc) -> error 251. So write one self-contained
+    # preset: the inherits chain resolved from profile_dirs, changes applied (as flatten.py in Etappe 1).
+    data = dict(PROFILES.merged(preset))
+    data.pop("inherits", None)
+    data.pop("setting_id", None)
+    data.update({"type": "process", "name": f"{process} (Handy)", "from": "user",
+                 "instantiation": "true", **changes})
     f = workdir / "process.json"
     f.write_text(json.dumps(data, indent=1), encoding="utf-8")
     return str(f)
