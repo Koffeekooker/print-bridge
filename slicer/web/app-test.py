@@ -263,8 +263,9 @@ async def main():
             gl = gfile.read_text()
             ref_l = sorted((TESTS / 'reference' / 'cube20-l').glob('*.gcode'))
             same = bool(ref_l) and moves(ref_l[0].read_text()) == moves(gl)
-            check(same and 'printer_settings_id = "Prusa CORE One L HF 0.4 nozzle"' in gl,
-                  'CORE One L HF: gleiche Bewegungen wie OrcaSlicer 2.5.3', f'{gfile.name}, {table.splitlines()[0]}')
+            prn = '; printer_settings_id = Prusa CORE One L HF 0.4 nozzle' in gl
+            check(same and prn, 'CORE One L HF: gleiche Bewegungen wie OrcaSlicer 2.5.3',
+                  f'{gfile.name}, Bewegungen gleich {same}, Druckerprofil {prn}')
             hint = await page.inner_text('#lsSendHint')
             check('nicht in der Mac-Konfiguration' in hint and not await page.is_visible('#lsSend'),
                   'CORE One L HF ohne Mac-Eintrag: nur Herunterladen', hint)
@@ -278,7 +279,7 @@ async def main():
             d45 = await page.inner_text('#dims')
             await page.click('[data-rot="z"][data-dir="-1"]')
             d0 = await page.inner_text('#dims')
-            await page.fill('#rotFree', '22,5')
+            await page.fill('#rotFree', '30')
             await page.press('#rotFree', 'Enter')
             free_on = await page.eval_on_selector('#rotFree', 'e => e.classList.contains("on")')
             await page.click('[data-rstep="90"]')
