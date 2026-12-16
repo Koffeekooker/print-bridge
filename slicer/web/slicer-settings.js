@@ -36,11 +36,16 @@ export const PRINTERS = {
     processes: ['0.15mm SPEED @CORE One L HF 0.4', '0.20mm SPEED @CORE One L HF 0.4', '0.25mm SPEED @CORE One L HF 0.4',
                 '0.25mm STRUCTURAL @CORE One L HF 0.4', '0.28mm DRAFT @CORE One L HF 0.4'],
     process: '0.20mm SPEED @CORE One L HF 0.4',
-    // Orca 2.5.3 has a Prusa profile for this printer only for PLA; for the others Orca
-    // offers its general library profiles (OrcaFilamentLibrary, "@System")
+    // Orca 2.5.3 links only its PLA profile to this printer. PrusaSlicer uses the same HF0.4
+    // filament profiles for the CORE One HF and the CORE One L HF, so the L takes Orca's
+    // profiles for the CORE One HF 0.4 (PLA Silk and TPU: the CORE One ones, as on the CORE One HF).
     filaments: {
       'Generic PLA': 'Generic PLA @Prusa CORE One HF 0.4',
-      ...Object.fromEntries(GENERIC.slice(1).map(f => [f, f + ' @System'])),
+      'Generic PLA Silk': 'Generic PLA Silk @Prusa CORE One',
+      'Generic PETG': 'Generic PETG @Prusa CORE One HF 0.4',
+      'Generic ABS': 'Generic ABS @Prusa CORE One HF 0.4',
+      'Generic ASA': 'Generic ASA @Prusa CORE One HF 0.4',
+      'Generic TPU': 'Generic TPU @Prusa CORE One',
     },
   },
 };

@@ -18,8 +18,6 @@ process  | 0.25mm SPEED @CORE One L HF 0.4
 process  | 0.25mm STRUCTURAL @CORE One L HF 0.4
 process  | 0.28mm DRAFT @CORE One L HF 0.4
 filament | Generic PLA @Prusa CORE One HF 0.4
-filament | Generic PLA Silk @System
-filament | Generic PETG @System
-filament | Generic ABS @System
-filament | Generic ASA @System
-filament | Generic TPU @System
+filament | Generic PETG @Prusa CORE One HF 0.4
+filament | Generic ABS @Prusa CORE One HF 0.4
+filament | Generic ASA @Prusa CORE One HF 0.4
