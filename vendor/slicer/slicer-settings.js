@@ -65,7 +65,10 @@ export const DEFAULTS = {
   pattern: 'crosshatch',   // INFILL_PATTERNS
   supports: 'off',         // off | bed (only from the build plate) | everywhere; organic
   overAngle: 45,           // viewer overhang angle, measured from the vertical
+  bedFirst: null,          // °C, bed for the first layer; null = from the filament profile
+  bedOther: null,          // °C, bed for the other layers; null = from the filament profile
 };
+export const BED_RANGE = [0, 120];   // °C, what may be typed in for the bed
 
 /** Settings made valid for their printer (unknown printer, process or values -> defaults). */
 export function normalize(settings) {
@@ -77,6 +80,10 @@ export function normalize(settings) {
   if (!INFILL_PATTERNS.includes(s.pattern)) s.pattern = DEFAULTS.pattern;
   if (!BRIM_WIDTHS.includes(Number(s.brimWidth))) s.brimWidth = DEFAULTS.brimWidth;
   if (!BRIM_GAPS.includes(Number(s.brimGap))) s.brimGap = DEFAULTS.brimGap;
+  for (const k of ['bedFirst', 'bedOther']) {
+    const v = s[k] === null || s[k] === '' ? NaN : Number(s[k]);
+    s[k] = Number.isInteger(v) && v >= BED_RANGE[0] && v <= BED_RANGE[1] ? v : null;
+  }
   return s;
 }
 
@@ -101,6 +108,9 @@ export function orcaSettings(settings) {
     `support_threshold_angle=${num(90 - s.overAngle)}`,
   ];
   if (s.supports !== 'off') sets.push(`support_on_build_plate_only=${s.supports === 'bed' ? 1 : 0}`);
+  // bed temperature typed in on the phone (bedType is always "High Temp Plate" -> hot_plate_temp*)
+  if (s.bedFirst !== null) sets.push(`hot_plate_temp_initial_layer=${s.bedFirst}`);
+  if (s.bedOther !== null) sets.push(`hot_plate_temp=${s.bedOther}`);
   return sets;
 }
 
@@ -111,7 +121,40 @@ export function presetNames(settings) {
   return { printer: P.machine, process: s.process, filament: P.filaments[s.filament] };
 }
 
-// Summary from the end of an Orca G-code: print time, filament, layers
+// ---------- values from the bundled profiles (profiles.json) ----------
+// Resolved like Orca's PresetBundle: the parent ("inherits"), then each "include" in order,
+// then the preset's own keys on top. Parents are looked up in the preset's own vendor first:
+// Prusa and OrcaFilamentLibrary both have templates such as fdm_filament_pla.
+let pack = null;
+const loadPack = () => (pack ||= fetch(new URL('profiles.json', import.meta.url)).then(r => r.json()).then(pk => {
+  pk.byVendor = {};
+  for (const [file, text] of Object.entries(pk.files)) {
+    const vendor = file.split('/')[0], name = file.includes('/') && JSON.parse(text).name;
+    if (name) (pk.byVendor[vendor] ||= {})[name] = file;
+  }
+  return pk;
+}));
+function resolvePreset(pk, name, vendor = '', seen = new Set()) {
+  const file = pk.byVendor[vendor]?.[name] || pk.index[name];
+  if (!file || seen.has(file)) return {};
+  seen.add(file);
+  const own = JSON.parse(pk.files[file]), v = file.split('/')[0];
+  const out = own.inherits ? resolvePreset(pk, own.inherits, v, seen) : {};
+  for (const inc of [].concat(own.include || [])) Object.assign(out, resolvePreset(pk, inc, v, seen));
+  return Object.assign(out, own);
+}
+const first = v => Number([].concat(v)[0]);
+
+/** Bed temperatures of the filament profile for this printer: { first, other } in °C. */
+export async function profileBed(settings) {
+  const s = normalize(settings);
+  const f = resolvePreset(await loadPack(), PRINTERS[s.printer].filaments[s.filament]);
+  const key = { 'High Temp Plate': 'hot_plate_temp', 'Textured PEI Plate': 'textured_plate_temp',
+                'Cool Plate': 'cool_plate_temp' }[PRINTERS[s.printer].bedType] || 'hot_plate_temp';
+  return { first: first(f[key + '_initial_layer']), other: first(f[key]) };
+}
+
+// Summary from the end of an Orca G-code: print time, filament, layers, bed temperatures
 export function parseStats(tail) {
   const get = re => (tail.match(re) || [])[1];
   return {
@@ -119,5 +162,7 @@ export function parseStats(tail) {
     filamentMm: Number(get(/^; filament used \[mm\] = ([\d.]+)/m)) || null,
     filamentG: Number(get(/^; total filament used \[g\] = ([\d.]+)/m)) || null,
     layers: Number(get(/^; total layers count = (\d+)/m)) || null,
+    bedFirst: Number(get(/^; hot_plate_temp_initial_layer = (\d+)/m)) || null,
+    bedOther: Number(get(/^; hot_plate_temp = (\d+)/m)) || null,
   };
 }

@@ -8,7 +8,7 @@ importScripts('./sw-slicer.js');   // Mini-Slicer, added by publish-print-bridge
 //  its own PREFIX. (publish-print-bridge.sh sets PREFIX and VERSION.)
 // =====================================================================
 const PREFIX = 'printbridge';
-const VERSION = PREFIX + '-v15-8b26cb99';   // set by publish-print-bridge.sh
+const VERSION = PREFIX + '-v15-ac4262ed';   // set by publish-print-bridge.sh
 const SHARED = PREFIX + '-shared';       // inbox for files shared from other apps
 const APP_FILES = ['./', './index.html', './app.js', './repair-worker.js', './manifest.webmanifest',
                    './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',

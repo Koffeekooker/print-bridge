@@ -251,6 +251,21 @@ async def main():
                   and pats == ['crosshatch+Bild', 'gyroid+Bild', 'adaptivecubic+Bild'] and brims == ['Aus', '3 mm', '5 mm', '10 mm']
                   and gap_hidden and gap_shown, 'Einstellungen 1.1 (Profile, Muster mit Bild, Brim mit Abstand)',
                   f'{procs} {pats} {brims} Abstand {gap_hidden}/{gap_shown}')
+            # bed temperature: shown from the filament profile, typed in, back to the profile
+            await page.select_option('#lsFil', 'Generic PETG')
+            await page.wait_for_timeout(500)
+            shown = (await page.input_value('#lsBedF'), await page.input_value('#lsBedO'))
+            await page.fill('#lsBedF', '90')
+            await page.press('#lsBedF', 'Enter')
+            hand = await page.inner_text('#lsBedHint')
+            table = await slice_here()
+            used = re.search(r'Bett[^\n]*\t([^\n]*)', table)
+            await page.click('#lsBedReset')
+            back = (await page.input_value('#lsBedF'), await page.is_visible('#lsBedReset'))
+            check(shown == ('85', '85') and 'von Hand' in hand and used and used[1] == '90 / 85 °C' and back == ('85', False),
+                  'Betttemperatur PETG aus dem Profil, von Hand 90 °C, zurück zum Profil',
+                  f'Profil {shown}, Ergebnis {used[1] if used else "–"}, zurück {back}')
+            await page.select_option('#lsFil', 'Generic PLA')
             await page.select_option('#lsPrn', 'coreonel_hf')
             procs = await page.eval_on_selector_all('#lsProc option', 'o => o.map(x => x.textContent)')
             check(await page.input_value('#lsProc') == '0.20mm SPEED @CORE One L HF 0.4' and len(procs) == 5,
