@@ -244,6 +244,11 @@ async def main():
             check(same and keys and 'Mac' in on_mac and 'Handy' in here and 'Mindestdicke' in shell_hint,
                   'Deck 2, Boden 6, Infill 20 %, Brim 3 mm: hier und am Mac gleiche Bewegungen',
                   f'Bewegungen gleich {same}, Einstellungen im G-Code {keys}, {g_mac.name}')
+            qoi = lambda t: re.findall(r'; thumbnail_QOI begin .*?; thumbnail_QOI end', t, re.S)
+            png = re.search(r'; thumbnail begin 640x480 ', tm) is not None
+            check(len(qoi(th)) == 4 and qoi(th) == qoi(tm) and png and not await page.inner_text('#lsResHint'),
+                  'Vorschaubilder fürs Display auch vom Mac (QOI wie vom Handy, PNG 640x480)',
+                  re.findall(r'; thumbnail\w* begin (\d+x\d+)', tm))
             await page.click('#lsSend')
             await page.wait_for_function("document.getElementById('toast').classList.contains('show') && "
                                          "!document.getElementById('busy').classList.contains('show')", timeout=60000)

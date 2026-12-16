@@ -38,6 +38,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from orca_profiles import ProfileIndex
+import thumbnails
 
 HERE = Path(__file__).resolve().parent
 VERSION = "1.2"
@@ -127,6 +128,8 @@ def build_printer_info() -> list[dict]:
                                         procs, ["0.20", "standard"])
         entry["default_filament"] = pick(p.get("default_filament") or merged.get("default_filament_profile"),
                                          fils, ["Generic PETG", "PETG"])
+        # display thumbnails the profile asks for; the phone renders them for "Am Mac slicen"
+        entry["thumbnails"] = [list(t) for t in thumbnails.profile_sizes(merged)]
         bed = merged.get("printable_area") or []
         try:   # "0x0","250x0","250x220","0x220" -> 250 x 220
             xs = [float(v.split("x")[0]) for v in bed]
@@ -340,12 +343,18 @@ async def slice_model(
     walls: str = Form(""),
     name: str = Form("modell"),
     sets: str = Form(""),
+    thumbs: UploadFile | None = File(None),
+    thumb_sizes: str = Form(""),
 ):
     """Slice with Orca on the Mac. The app sends the same Orca settings as for the
     Mini-Slicer in "sets" (JSON list of key=value); supports/brim/infill/walls are the
     older form fields and still work."""
     p = printer_cfg(printer)
     proc_sets, fil_sets = parse_sets(sets)
+    try:
+        pictures = thumbnails.parse_upload(await thumbs.read(), thumb_sizes) if thumbs else []
+    except ValueError as e:
+        raise HTTPException(400, f"Vorschaubilder: {e}")
     machine = PROFILES.find(p["machine"])
     fil = PROFILES.find(filament, PROFILES.vendor_of(machine) if machine else "")
     if machine is None or fil is None:
@@ -408,9 +417,15 @@ async def slice_model(
     fname = f"{safe_name(Path(name).stem, 32)}_{safe_name(proc_short, 16)}{src.suffix}"
     final = work / fname
     shutil.move(str(src), final)
+    # Orca without its window writes no display thumbnails: put in the phone's pictures,
+    # in the sizes and formats of the printer profile
+    if pictures and final.suffix == ".gcode":
+        by_size = {(w, h): rgba for w, h, rgba in pictures}
+        want = thumbnails.profile_sizes(PROFILES.merged(machine))
+        thumbnails.insert(final, [(w, h, f, by_size[(w, h)]) for w, h, f in want if (w, h) in by_size])
 
     stats = read_statistics(out, final)
-    result = {"job": job, "file": fname, "size": final.stat().st_size,
+    result = {"job": job, "file": fname, "size": final.stat().st_size, "thumbnails": len(pictures),
               "slice_seconds": round(time.time() - started, 1),
               "printer": printer, "process": process, "filament": filament, **stats}
     (work / "result.json").write_text(json.dumps(result, indent=1))

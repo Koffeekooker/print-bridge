@@ -46,7 +46,7 @@ ob die Seite auf Geräte im lokalen Netzwerk zugreifen darf → **Zulassen**.
 Einstellungen vom Handy als `sets` (JSON-Liste `key=value`, dieselben wie für den Mini-Slicer,
 z. B. `top_shell_layers=2`). Mit Änderungen schreibt der Dienst ein vollständiges Prozess- bzw.
 Filamentprofil (Eltern und `include`-Vorlagen aufgelöst), weil Orca 2.5.3 Elternprofile nur im
-eigenen Ordner `system` findet (sonst Fehler 251). Nur bekannte Schlüssel werden angenommen.
+eigenen Ordner `system` findet (sonst Fehler 251). Nur bekannte Schlüssel werden angenommen. Orca ohne Oberfläche schreibt keine Vorschaubilder fürs Druckerdisplay; die App rendert sie (Größen aus `/api/info`, `thumbnails` je Drucker) und schickt sie als `thumbs` mit, `thumbnails.py` kodiert sie wie Orca (QOI/PNG) und setzt sie hinter den Kopf des G-Codes.
 
 **Hier slicen** (Mini-Slicer auf dem Handy): Zum Senden schickt die App den fertigen G-Code an
 `POST /api/gcode`; der Dienst prüft, ob er für das Druckerprofil dieses Druckers gesliced wurde
