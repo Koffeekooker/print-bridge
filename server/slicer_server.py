@@ -257,6 +257,7 @@ PROCESS_SET_KEYS = {
 FILAMENT_SET_KEYS = {
     "hot_plate_temp", "hot_plate_temp_initial_layer", "textured_plate_temp",
     "textured_plate_temp_initial_layer", "cool_plate_temp", "cool_plate_temp_initial_layer",
+    "nozzle_temperature", "nozzle_temperature_initial_layer",
 }
 
 

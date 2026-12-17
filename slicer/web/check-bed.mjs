@@ -50,11 +50,23 @@ for (const printer of Object.keys(S.PRINTERS)) {
     const ok = want.first === got.bedFirst && want.other === got.bedOther;   // (the start G-code may heat higher first, e.g. ABS)
     bad += ok ? 0 : 1;
     console.log(`${ok ? 'OK    ' : 'FEHLER'} ${printer.padEnd(12)} ${filament.padEnd(17)} Profil ${want.first}/${want.other} °C, G-Code ${got.bedFirst}/${got.bedOther} °C (M140/M190 ${got.firstCmd}, später ${got.laterCmd})`);
+    // nozzle: profileNozzle() = what the G-code's settings block says (Lastenheft 1.2)
+    const wn = await S.profileNozzle({ printer, filament });
+    const okn = wn.first === got.nozzleFirst && wn.other === got.nozzleOther;
+    bad += okn ? 0 : 1;
+    console.log(`${okn ? 'OK    ' : 'FEHLER'} ${printer.padEnd(12)} ${filament.padEnd(17)} Düse Profil ${wn.first}/${wn.other} °C, G-Code ${got.nozzleFirst}/${got.nozzleOther} °C`);
   }
 }
 const ov = await slice({ printer: 'coreone', filament: 'Generic PETG', bedFirst: 95, bedOther: 90 });
 const ok = ov.bedFirst === 95 && ov.bedOther === 90 && ov.firstCmd === 95 && ov.laterCmd === 90;
 bad += ok ? 0 : 1;
 console.log(`${ok ? 'OK    ' : 'FEHLER'} von Hand 95/90 °C: G-Code ${ov.bedFirst}/${ov.bedOther} °C, M140/M190 ${ov.firstCmd}, später ${ov.laterCmd}`);
+// nozzle temperature typed in on the phone reaches the G-code: settings block and the heating commands
+const on = await slice({ printer: 'coreone', filament: 'Generic PETG', nozzleFirst: 255, nozzleOther: 250 });
+const gtxt = new TextDecoder().decode(M.FS.readFile('/work/out.gcode'));
+const heat = [...gtxt.split('; CONFIG_BLOCK_START')[0].matchAll(/^M10[49] S(\d+)/gm)].map(x => +x[1]);
+const okz = on.nozzleFirst === 255 && on.nozzleOther === 250 && heat.includes(255) && heat.includes(250);
+bad += okz ? 0 : 1;
+console.log(`${okz ? 'OK    ' : 'FEHLER'} Düse von Hand 255/250 °C: G-Code ${on.nozzleFirst}/${on.nozzleOther} °C, M104/M109 ${[...new Set(heat)].join(', ')}`);
 clearInterval(keepAlive);
 process.exit(bad);
