@@ -1,0 +1,82 @@
+# Presets shipped with the Mini-Slicer (type | Orca preset name), generated from web/slicer-settings.js (PRINTERS)
+machine  | Prusa CORE One 0.4 nozzle
+process  | 0.10mm FAST DETAIL @CORE One 0.4
+process  | 0.15mm STRUCTURAL @CORE One 0.4
+process  | 0.15mm SPEED @CORE One 0.4
+process  | 0.20mm STRUCTURAL @CORE One 0.4
+process  | 0.20mm SPEED @CORE One 0.4
+filament | Generic PLA @Prusa CORE One
+filament | Generic PLA Silk @Prusa CORE One
+filament | Generic PETG @Prusa CORE One
+filament | Generic ABS @Prusa CORE One
+filament | Generic ASA @Prusa CORE One
+filament | Generic TPU @Prusa CORE One
+machine  | Prusa CORE One L HF 0.4 nozzle
+process  | 0.15mm SPEED @CORE One L HF 0.4
+process  | 0.20mm SPEED @CORE One L HF 0.4
+process  | 0.25mm SPEED @CORE One L HF 0.4
+process  | 0.25mm STRUCTURAL @CORE One L HF 0.4
+process  | 0.28mm DRAFT @CORE One L HF 0.4
+filament | Generic PLA @Prusa CORE One HF 0.4
+filament | Generic PETG @Prusa CORE One HF 0.4
+filament | Generic ABS @Prusa CORE One HF 0.4
+filament | Generic ASA @Prusa CORE One HF 0.4
+machine  | Prusa MINI 0.4 nozzle
+process  | 0.20mm Standard @MINI
+filament | Generic PLA @Prusa
+filament | Generic PLA Silk @System
+filament | Generic PETG @Prusa
+filament | Generic ABS @Prusa
+filament | Generic ASA @Prusa
+filament | Generic TPU @Prusa
+machine  | Prusa MINIIS 0.4 nozzle
+process  | 0.10mm Speed @MINIIS
+process  | 0.15mm Standard @MINIIS
+process  | 0.15mm Speed @MINIIS
+process  | 0.20mm Standard @MINIIS
+process  | 0.20mm Speed @MINIIS
+filament | Generic PLA @Prusa MINIIS
+filament | Generic PETG @Prusa MINIIS
+filament | Generic ABS @Prusa MINIIS
+filament | Generic ASA @Prusa MINIIS
+filament | Generic TPU @Prusa MINIIS
+machine  | Prusa MK3S 0.4 nozzle
+process  | 0.10mm Detail @MK3S 0.4
+process  | 0.15mm Quality @MK3S 0.4
+process  | 0.20mm Standard @MK3S 0.4
+process  | 0.20mm Speed @MK3S 0.4
+process  | 0.30mm Draft @MK3S 0.4
+machine  | Prusa MK3.5 0.4 nozzle
+process  | 0.10mm Speed @MK3.5
+process  | 0.15mm Standard @MK3.5
+process  | 0.15mm Speed @MK3.5
+process  | 0.20mm Standard @MK3.5
+process  | 0.20mm Speed @MK3.5
+filament | Generic PLA @Prusa MK3.5
+filament | Generic PETG @Prusa MK3.5
+filament | Generic ABS @Prusa MK3.5
+filament | Generic ASA @Prusa MK3.5
+filament | Generic TPU @Prusa MK3.5
+machine  | Prusa MK4 0.4 nozzle
+process  | 0.12mm Standard @MK4
+process  | 0.16mm Standard @MK4
+process  | 0.20mm Standard @MK4
+process  | 0.24mm Standard @MK4
+process  | 0.28mm Standard @MK4
+filament | Generic PLA @Prusa MK4
+filament | Generic PETG @Prusa MK4
+filament | Generic ABS @Prusa MK4
+filament | Generic ASA @Prusa MK4
+filament | Generic TPU @Prusa MK4
+machine  | Prusa MK4S 0.4 nozzle
+process  | 0.10mm FAST DETAIL @MK4S 0.4
+process  | 0.15mm STRUCTURAL @MK4S 0.4
+process  | 0.15mm SPEED @MK4S 0.4
+process  | 0.20mm STRUCTURAL @MK4S 0.4
+process  | 0.20mm SPEED @MK4S 0.4
+filament | Generic PLA @Prusa MK4S
+filament | Generic PLA Silk @Prusa MK4S
+filament | Generic PETG @Prusa MK4S
+filament | Generic ABS @Prusa MK4S
+filament | Generic ASA @Prusa MK4S
+filament | Generic TPU @Prusa MK4S

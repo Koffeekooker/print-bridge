@@ -1,0 +1,2 @@
+# case | expectation (unsupported = known gap: reported, not counted as failure) | reason
+benchy-fuzzy | unsupported | fuzzy skin is random: Orca itself gives different G-code on every run (13.08 g vs 13.09 g in two reference runs), so no exact comparison is possible; compare key figures only

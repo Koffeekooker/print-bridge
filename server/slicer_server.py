@@ -1,0 +1,656 @@
+"""
+Print Bridge – a small "EasyPrint" for the home network.
+
+Runs on the Mac. The phone (Print Bridge app) sends a model, the Mac slices
+it with the OrcaSlicer command line and – on request – uploads the G-code
+to a printer (PrusaLink for Prusa printers, Moonraker for Klipper printers).
+
+Safety:
+  * only answers requests from private networks (home LAN, WireGuard VPN)
+  * every API call needs the secret token from config.toml
+  * nothing is opened to the internet – no port forwarding needed
+
+Start:   .venv/bin/python slicer_server.py            (normally via launchd)
+Test:    .venv/bin/python slicer_server.py --test     (slices a cube on every printer)
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import ipaddress
+import json
+import os
+import re
+import shutil
+import struct
+import sys
+import time
+import tomllib
+import uuid
+from pathlib import Path
+
+import httpx
+import uvicorn
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
+
+from orca_profiles import ProfileIndex
+import thumbnails
+
+HERE = Path(__file__).resolve().parent
+VERSION = "1.2"
+
+# ======================================================================
+#  Configuration
+# ======================================================================
+def load_config(path: Path) -> dict:
+    with open(path, "rb") as f:
+        cfg = tomllib.load(f)
+    s = cfg.setdefault("server", {})
+    s.setdefault("port", 8443)
+    s.setdefault("orca_app", "/Applications/OrcaSlicer.app")
+    s.setdefault("orca_data", "~/Library/Application Support/OrcaSlicer")
+    s.setdefault("jobs_dir", "~/Library/Caches/print-bridge")
+    s.setdefault("allowed_origins", ["https://koffeekooker.github.io"])
+    s.setdefault("keep_hours", 24)
+    s.setdefault("slice_timeout", 900)
+    if not s.get("token") or s["token"] == "CHANGE-ME":
+        sys.exit("config.toml: please set [server] token (install.sh does this for you)")
+    cfg.setdefault("printer", [])
+    return cfg
+
+
+CFG: dict = {}
+PROFILES: ProfileIndex | None = None
+PRINTER_INFO: list[dict] = []      # what /api/info returns, built once at start
+SLICE_LOCK = asyncio.Lock()        # Orca uses all cores – one job at a time
+
+
+def orca_binary() -> str:
+    """Path of the Orca executable (macOS app bundle or a plain binary)."""
+    app = Path(os.path.expanduser(CFG["server"]["orca_app"]))
+    if app.suffix == ".app":
+        return str(app / "Contents" / "MacOS" / "OrcaSlicer")
+    return str(app)
+
+
+def build_profile_index() -> ProfileIndex:
+    s = CFG["server"]
+    app = Path(os.path.expanduser(s["orca_app"]))
+    data = Path(os.path.expanduser(s["orca_data"]))
+    system_dirs = [Path(os.path.expanduser(p)) for p in s.get("profile_dirs", [])] or [
+        data / "system",                          # profile updates downloaded by Orca (newer)
+        app / "Contents" / "Resources" / "profiles",   # profiles shipped with the app
+    ]
+    user_dirs = [Path(os.path.expanduser(p)) for p in s.get("user_profile_dirs", [])] or [data / "user"]
+    return ProfileIndex(system_dirs, user_dirs)
+
+
+def build_printer_info() -> list[dict]:
+    """For every printer in config.toml: matching process/filament presets
+    and sensible defaults. Errors are reported instead of crashing."""
+    out = []
+    for p in CFG["printer"]:
+        entry = {"id": p["id"], "name": p.get("name", p["id"]), "machine": p["machine"],
+                 "upload": p.get("upload", "none"), "error": None,
+                 "processes": [], "filaments": [], "default_process": None, "default_filament": None}
+        preset = PROFILES.find(p["machine"])
+        if preset is None or preset.type != "machine":
+            entry["error"] = f"Druckerprofil „{p['machine']}“ nicht gefunden"
+            out.append(entry)
+            continue
+        merged = PROFILES.merged(preset)
+        procs = PROFILES.compatible(preset, "process")
+        fils = PROFILES.compatible(preset, "filament")
+        if p.get("processes"):
+            procs = [x for x in p["processes"] if x in procs] or procs
+        if p.get("filaments"):
+            fils = [x for x in p["filaments"] if x in fils] or fils
+        elif p.get("filament_filter"):
+            keep = [x for x in fils if any(k.lower() in x.lower() for k in p["filament_filter"])]
+            fils = keep or fils
+        entry["processes"], entry["filaments"] = procs, fils
+
+        def pick(wanted, options, fallback_words):
+            for w in ([wanted] if isinstance(wanted, str) else wanted or []):
+                if w in options:
+                    return w
+            for word in fallback_words:
+                for o in options:
+                    if word.lower() in o.lower():
+                        return o
+            return options[0] if options else None
+
+        entry["default_process"] = pick(p.get("default_process") or merged.get("default_print_profile"),
+                                        procs, ["0.20", "standard"])
+        entry["default_filament"] = pick(p.get("default_filament") or merged.get("default_filament_profile"),
+                                         fils, ["Generic PETG", "PETG"])
+        # display thumbnails the profile asks for; the phone renders them for "Am Mac slicen"
+        entry["thumbnails"] = [list(t) for t in thumbnails.profile_sizes(merged)]
+        bed = merged.get("printable_area") or []
+        try:   # "0x0","250x0","250x220","0x220" -> 250 x 220
+            xs = [float(v.split("x")[0]) for v in bed]
+            ys = [float(v.split("x")[1]) for v in bed]
+            entry["bed"] = [max(xs) - min(xs), max(ys) - min(ys), float(merged.get("printable_height", 0))]
+        except (ValueError, IndexError):
+            entry["bed"] = None
+        out.append(entry)
+    return out
+
+
+def printer_cfg(pid: str) -> dict:
+    for p in CFG["printer"]:
+        if p["id"] == pid:
+            return p
+    raise HTTPException(404, f"Unbekannter Drucker {pid}")
+
+
+def printer_host(p: dict) -> str:
+    """Host from config.toml, or from Orca's own printer preset (print_host),
+    e.g. the U1 preset where the Klipper address is already stored."""
+    host = p.get("host")
+    if not host:
+        preset = PROFILES.find(p["machine"])
+        host = PROFILES.merged(preset).get("print_host", "") if preset else ""
+    if not host:
+        # your own Orca printer preset based on this one, e.g. the U1 copy
+        # in which you entered the Klipper address
+        for u in PROFILES.user.values():
+            if u.type == "machine" and u.data.get("inherits") == p["machine"] and u.data.get("print_host"):
+                host = u.data["print_host"]
+                break
+    if not host:
+        raise HTTPException(400, f"Für {p.get('name', p['id'])} ist keine Adresse eingetragen")
+    if not host.startswith("http"):
+        host = "http://" + host
+    return host.rstrip("/")
+
+
+# ======================================================================
+#  Web app, CORS and access control
+# ======================================================================
+app = FastAPI(title="Print Bridge", docs_url=None, redoc_url=None)
+
+
+def client_is_private(request: Request) -> bool:
+    try:
+        ip = ipaddress.ip_address(request.client.host)
+    except (ValueError, AttributeError):
+        return False
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_private or ip.is_loopback or ip.is_link_local
+
+
+async def guard(request: Request, call_next):
+    """Registered in main() AFTER the CORS middleware, so it wraps it and can
+    also add its header to CORS preflight answers."""
+    # 1) only home network / VPN clients
+    if not client_is_private(request):
+        return JSONResponse({"detail": "Nur aus dem Heimnetz erreichbar"}, status_code=403)
+    # 2) token for every API call (preflight OPTIONS requests carry no headers)
+    if request.url.path.startswith("/api/") and request.method != "OPTIONS":
+        token = request.headers.get("x-token") or request.query_params.get("token")
+        if token != CFG["server"]["token"]:
+            return JSONResponse({"detail": "Falscher Schlüssel"}, status_code=401)
+    response = await call_next(request)
+    # Chrome asks public pages (GitHub Pages) for permission to talk to
+    # devices in the local network; this header says "yes, allowed".
+    response.headers["Access-Control-Allow-Private-Network"] = "true"
+    return response
+
+
+# ======================================================================
+#  API
+# ======================================================================
+@app.get("/")
+async def root():
+    return {"app": "Print Bridge", "version": VERSION, "ok": True}
+
+
+@app.get("/api/info")
+async def info():
+    return {"version": VERSION, "printers": PRINTER_INFO}
+
+
+@app.post("/api/reload")
+async def reload_profiles():
+    """Re-read Orca's presets, e.g. after you saved a new profile in Orca."""
+    global PROFILES, PRINTER_INFO
+    PROFILES = build_profile_index()
+    PRINTER_INFO = build_printer_info()
+    return {"ok": True, "printers": len(PRINTER_INFO)}
+
+
+def jobs_dir() -> Path:
+    d = Path(os.path.expanduser(CFG["server"]["jobs_dir"]))
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def cleanup_jobs():
+    limit = time.time() - CFG["server"]["keep_hours"] * 3600
+    for d in jobs_dir().iterdir():
+        if d.is_dir() and d.stat().st_mtime < limit:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def safe_name(name: str, maxlen: int = 40) -> str:
+    """Printer-friendly file name: ASCII letters, digits, - and _ only."""
+    repl = {"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"}
+    name = "".join(repl.get(c, c) for c in name)
+    name = re.sub(r"[^A-Za-z0-9_-]+", "_", name).strip("_")
+    return (name or "modell")[:maxlen]
+
+
+# Orca settings the app may send in "sets" (the phone settings, slicer-settings.js orcaSettings).
+# Filament keys go into the filament preset, curr_bed_type is decided here (bed_type below).
+PROCESS_SET_KEYS = {
+    "wall_loops", "brim_type", "brim_width", "brim_object_gap", "sparse_infill_density",
+    "sparse_infill_pattern", "enable_support", "support_type", "support_style",
+    "support_threshold_angle", "support_on_build_plate_only", "top_shell_layers",
+    "top_shell_thickness", "bottom_shell_layers", "bottom_shell_thickness",
+}
+FILAMENT_SET_KEYS = {
+    "hot_plate_temp", "hot_plate_temp_initial_layer", "textured_plate_temp",
+    "textured_plate_temp_initial_layer", "cool_plate_temp", "cool_plate_temp_initial_layer",
+    "nozzle_temperature", "nozzle_temperature_initial_layer",
+}
+
+
+def parse_sets(sets: str) -> tuple[dict, dict]:
+    """'["wall_loops=3", ...]' -> (process changes, filament changes); unknown keys are refused."""
+    if not sets.strip():
+        return {}, {}
+    try:
+        items = json.loads(sets)
+        assert isinstance(items, list)
+    except (ValueError, AssertionError):
+        raise HTTPException(400, "sets: JSON-Liste erwartet")
+    proc, fil = {}, {}
+    for kv in items:
+        k, sep, v = str(kv).partition("=")
+        k = k.strip()
+        if not sep:
+            raise HTTPException(400, f"sets: „{kv}“ ist kein key=value")
+        if k in PROCESS_SET_KEYS:
+            proc[k] = v.strip()
+        elif k in FILAMENT_SET_KEYS:
+            fil[k] = [v.strip()]          # filament values are lists (one per extruder)
+        elif k != "curr_bed_type":
+            raise HTTPException(400, f"sets: „{k}“ wird nicht angenommen")
+    return proc, fil
+
+
+def preset_with_changes(preset, changes: dict, kind: str, workdir: Path) -> str:
+    """Returns the file for Orca: the system preset itself, or with changes a
+    self-contained user preset. Orca 2.5.3 finds the parent of a user preset only in its
+    data folder "system", which does not exist here (it ships its profiles packed, .opc)
+    -> error 251. So the inherits chain is resolved from profile_dirs (like flatten.py)."""
+    if not changes:
+        return str(preset.path)
+    data = dict(PROFILES.merged(preset))
+    for k in ("inherits", "setting_id", "include"):
+        data.pop(k, None)
+    data.update({"type": kind, "name": f"{preset.name} (Handy)", "from": "user",
+                 "instantiation": "true", **changes})
+    f = workdir / f"{kind}.json"
+    f.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    return str(f)
+
+
+def process_with_overrides(process: str, opts: dict, workdir: Path, extra: dict | None = None) -> str:
+    """Returns the file for --load-settings. Without changes: the system
+    preset file itself. With changes: a self-contained user preset (parent settings merged in)."""
+    preset = PROFILES.find(process)
+    if preset is None:
+        raise HTTPException(400, f"Prozessprofil „{process}“ nicht gefunden")
+    changes: dict[str, str] = {}
+    sup = opts.get("supports", "profile")
+    if sup == "off":
+        changes["enable_support"] = "0"
+    elif sup in ("normal", "tree"):
+        changes["enable_support"] = "1"
+        changes["support_type"] = "normal(auto)" if sup == "normal" else "tree(auto)"
+    brim = opts.get("brim", "profile")
+    if brim == "off":
+        changes["brim_type"] = "no_brim"
+    elif brim == "auto":
+        changes["brim_type"] = "auto_brim"
+    elif brim == "outer":
+        changes["brim_type"] = "outer_only"
+    infill = str(opts.get("infill", "")).strip()
+    if infill.isdigit():
+        changes["sparse_infill_density"] = f"{int(infill)}%"
+    walls = str(opts.get("walls", "")).strip()
+    if walls.isdigit():
+        changes["wall_loops"] = walls
+    changes.update(extra or {})
+    return preset_with_changes(preset, changes, "process", workdir)
+
+
+@app.post("/api/slice")
+async def slice_model(
+    model: UploadFile = File(...),
+    printer: str = Form(...),
+    process: str = Form(...),
+    filament: str = Form(...),
+    supports: str = Form("profile"),
+    brim: str = Form("profile"),
+    infill: str = Form(""),
+    walls: str = Form(""),
+    name: str = Form("modell"),
+    sets: str = Form(""),
+    thumbs: UploadFile | None = File(None),
+    thumb_sizes: str = Form(""),
+):
+    """Slice with Orca on the Mac. The app sends the same Orca settings as for the
+    Mini-Slicer in "sets" (JSON list of key=value); supports/brim/infill/walls are the
+    older form fields and still work."""
+    p = printer_cfg(printer)
+    proc_sets, fil_sets = parse_sets(sets)
+    try:
+        pictures = thumbnails.parse_upload(await thumbs.read(), thumb_sizes) if thumbs else []
+    except ValueError as e:
+        raise HTTPException(400, f"Vorschaubilder: {e}")
+    machine = PROFILES.find(p["machine"])
+    fil = PROFILES.find(filament, PROFILES.vendor_of(machine) if machine else "")
+    if machine is None or fil is None:
+        raise HTTPException(400, "Drucker- oder Filamentprofil nicht gefunden")
+
+    cleanup_jobs()
+    job = uuid.uuid4().hex[:12]
+    work = jobs_dir() / job
+    out = work / "out"
+    out.mkdir(parents=True)
+    # Orca names the object after the file (M486 labels, "cube20.stl_id_0_copy_0"); keep the
+    # phone's file name, as the Mini-Slicer does, so both ways give the same G-code
+    stem = re.sub(r'[\\/:\x00-\x1f]+', '_', Path(name).stem).strip(' .') or "model"
+    model_path = work / f"{stem[:80]}.stl"
+    with open(model_path, "wb") as f:
+        shutil.copyfileobj(model.file, f)
+
+    process_file = process_with_overrides(
+        process, {"supports": supports, "brim": brim, "infill": infill, "walls": walls}, work, proc_sets)
+    filament_file = preset_with_changes(fil, fil_sets, "filament", work)
+    # Plate type: Orca picks the bed temperature by plate type. The Orca window uses the printer's
+    # default_bed_type, else "High Temp Plate" (Preset::get_default_bed_type); the command line
+    # would stay at "Cool Plate" and take the wrong temperature (e.g. 60 instead of 85 °C for PETG
+    # on the CORE One). config.toml may set bed_type per printer.
+    bed_type = p.get("bed_type") or PROFILES.merged(machine).get("default_bed_type") or "High Temp Plate"
+    cmd = [
+        orca_binary(),
+        "--slice", "0",                 # all plates (we only have one)
+        "--arrange", "1",               # place the model on the bed
+        "--orient", "0",                # keep the orientation chosen on the phone
+        "--export-statistics",          # plate_1.statistics.json: time, weight, length
+        "--outputdir", str(out),
+        "--curr-bed-type", bed_type,
+        "--load-settings", f"{machine.path};{process_file}",
+        "--load-filaments", filament_file,
+        str(model_path),
+    ]
+    (work / "command.txt").write_text(" ".join(f'"{c}"' if " " in c else c for c in cmd))
+
+    started = time.time()
+    async with SLICE_LOCK:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, cwd=str(work))
+        try:
+            log, _ = await asyncio.wait_for(proc.communicate(), CFG["server"]["slice_timeout"])
+        except asyncio.TimeoutError:
+            proc.kill()
+            raise HTTPException(504, "Slicen hat zu lange gedauert")
+    log_text = log.decode("utf-8", "replace")
+    (work / "orca.log").write_text(log_text)
+
+    gcodes = sorted(out.glob("*.gcode")) + sorted(out.glob("*.bgcode"))
+    if proc.returncode != 0 or not gcodes:
+        tail = "\n".join(l for l in log_text.splitlines() if l.strip())[-1500:]
+        raise HTTPException(422, f"Orca-Fehler (Code {proc.returncode}):\n{tail}")
+
+    # Rename to something readable on the printer display
+    src = gcodes[0]
+    proc_short = re.split(r"\s*@", process)[0]
+    fname = f"{safe_name(Path(name).stem, 32)}_{safe_name(proc_short, 16)}{src.suffix}"
+    final = work / fname
+    shutil.move(str(src), final)
+    # Orca without its window writes no display thumbnails: put in the phone's pictures,
+    # in the sizes and formats of the printer profile
+    if pictures and final.suffix == ".gcode":
+        by_size = {(w, h): rgba for w, h, rgba in pictures}
+        want = thumbnails.profile_sizes(PROFILES.merged(machine))
+        thumbnails.insert(final, [(w, h, f, by_size[(w, h)]) for w, h, f in want if (w, h) in by_size])
+
+    stats = read_statistics(out, final)
+    result = {"job": job, "file": fname, "size": final.stat().st_size, "thumbnails": len(pictures),
+              "slice_seconds": round(time.time() - started, 1),
+              "printer": printer, "process": process, "filament": filament, **stats}
+    (work / "result.json").write_text(json.dumps(result, indent=1))
+    return result
+
+
+MAX_GCODE_BYTES = 300 * 1024 * 1024
+
+
+def gcode_machine(path: Path) -> str | None:
+    """Printer profile the G-code was sliced for (Orca's config block at the end)."""
+    with open(path, "rb") as f:
+        f.seek(max(0, path.stat().st_size - 400000))
+        tail = f.read().decode("utf-8", "replace")
+    m = re.search(r"^; printer_settings_id = (.+)$", tail, re.M)
+    return m.group(1).strip() if m else None
+
+
+@app.post("/api/gcode")
+async def upload_gcode(
+    gcode: UploadFile = File(...),
+    printer: str = Form(...),
+    name: str = Form("modell"),
+    process: str = Form(""),
+    filament: str = Form(""),
+    stats: str = Form("{}"),
+):
+    """G-code sliced on the phone ("Hier slicen"): kept as a job like /api/slice,
+    then /api/jobs/{job}/send passes it on to the printer."""
+    p = printer_cfg(printer)
+    cleanup_jobs()
+    job = uuid.uuid4().hex[:12]
+    work = jobs_dir() / job
+    work.mkdir(parents=True)
+    proc_short = re.split(r"\s*@", process)[0] if process else "handy"
+    fname = f"{safe_name(Path(name).stem, 32)}_{safe_name(proc_short, 16)}.gcode"
+    final = work / fname
+    size = 0
+    with open(final, "wb") as f:
+        while chunk := await gcode.read(1 << 20):
+            size += len(chunk)
+            if size > MAX_GCODE_BYTES:
+                shutil.rmtree(work, ignore_errors=True)
+                raise HTTPException(413, "G-Code zu groß")
+            f.write(chunk)
+    machine = gcode_machine(final)
+    if machine is None:
+        shutil.rmtree(work, ignore_errors=True)
+        raise HTTPException(400, "Keine G-Code-Datei von Orca/Mini-Slicer")
+    if machine != p["machine"]:
+        shutil.rmtree(work, ignore_errors=True)
+        raise HTTPException(400, f"G-Code ist für „{machine}“, {p.get('name', printer)} ist „{p['machine']}“")
+    try:
+        st = json.loads(stats)
+    except ValueError:
+        st = {}
+    result = {"job": job, "file": fname, "size": size, "source": "phone",
+              "printer": printer, "process": process, "filament": filament,
+              **{k: st.get(k) for k in ("time_s", "weight_g", "length_m", "layers")}}
+    (work / "result.json").write_text(json.dumps(result, indent=1))
+    return result
+
+
+def read_statistics(outdir: Path, gcode: Path) -> dict:
+    """Print time and filament use. Preferably from Orca's statistics JSON,
+    otherwise from the comment block at the end of the G-code."""
+    res = {"time_s": None, "weight_g": None, "length_m": None, "layers": None}
+    stat_files = list(outdir.glob("*.statistics.json"))
+    if stat_files:
+        try:
+            s = json.loads(stat_files[0].read_text())["summary"]
+            res["time_s"] = s.get("time")
+            res["weight_g"] = s.get("weight")
+            res["layers"] = s.get("layer_count")
+            res["length_m"] = round(sum(f.get("length", 0) for f in s.get("filaments", [])) / 1000, 2)
+            return res
+        except (ValueError, KeyError):
+            pass
+    if gcode.suffix == ".gcode":
+        with open(gcode, "rb") as f:          # the summary is at the end of the file
+            f.seek(max(0, gcode.stat().st_size - 60000))
+            tail = f.read().decode("utf-8", "replace")
+        if m := re.search(r"estimated printing time \(normal mode\) = (.+)", tail):
+            res["time_s"] = parse_duration(m.group(1))
+        if m := re.search(r"(?:total )?filament used \[g\] = ([\d.]+)", tail):
+            res["weight_g"] = float(m.group(1))
+        if m := re.search(r"filament used \[mm\] = ([\d.]+)", tail):
+            res["length_m"] = round(float(m.group(1)) / 1000, 2)
+    return res
+
+
+def parse_duration(text: str) -> int:
+    """'1d 2h 3m 4s' -> seconds"""
+    total = 0
+    for value, unit in re.findall(r"(\d+)\s*([dhms])", text):
+        total += int(value) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[unit]
+    return total
+
+
+def job_file(job: str) -> tuple[Path, dict]:
+    if not re.fullmatch(r"[0-9a-f]{12}", job):
+        raise HTTPException(400, "Ungültige Job-Nummer")
+    work = jobs_dir() / job
+    try:
+        result = json.loads((work / "result.json").read_text())
+    except OSError:
+        raise HTTPException(404, "Job nicht gefunden (älter als 24 h?)")
+    return work / result["file"], result
+
+
+@app.get("/api/jobs/{job}/gcode")
+async def download_gcode(job: str):
+    path, result = job_file(job)
+    return FileResponse(path, filename=result["file"], media_type="text/x.gcode")
+
+
+@app.post("/api/jobs/{job}/send")
+async def send_to_printer(job: str, request: Request):
+    body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    start = bool(body.get("print", False))
+    path, result = job_file(job)
+    p = printer_cfg(body.get("printer") or result["printer"])
+    kind = p.get("upload", "none")
+    host = printer_host(p)
+    data = path.read_bytes()
+    async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=8)) as client:
+        try:
+            if kind == "prusalink":
+                # PrusaLink v1 API: PUT the raw file onto the USB stick
+                # Newer PrusaLink prefers HTTP Digest (user "maker" + the password shown on the
+                # printer); the older API key still works if no password is configured.
+                hdrs = {"Content-Type": "text/x.gcode", "Overwrite": "?1",
+                        "Print-After-Upload": "?1" if start else "?0"}
+                auth = None
+                if p.get("password"):
+                    auth = httpx.DigestAuth(p.get("username", "maker"), p["password"])
+                elif p.get("api_key"):
+                    hdrs["X-Api-Key"] = p["api_key"]
+                r = await client.put(
+                    f"{host}/api/v1/files/usb/{path.name}", content=data, headers=hdrs, auth=auth)
+            elif kind == "moonraker":
+                # Moonraker (Klipper): multipart upload into the gcodes folder
+                headers = {"X-Api-Key": p["api_key"]} if p.get("api_key") else {}
+                r = await client.post(
+                    f"{host}/server/files/upload", headers=headers,
+                    files={"file": (path.name, data, "application/octet-stream")},
+                    data={"root": "gcodes", "print": "true" if start else "false"})
+            else:
+                raise HTTPException(400, f"Für {p.get('name')} ist kein Upload eingerichtet")
+        except httpx.HTTPError as e:
+            raise HTTPException(502, f"Drucker nicht erreichbar ({host}): {e}")
+    if r.status_code >= 300:
+        raise HTTPException(502, f"Drucker meldet {r.status_code}: {r.text[:300]}")
+    return {"ok": True, "printer": p.get("name"), "file": path.name, "started": start}
+
+
+# ======================================================================
+#  Self-test: slice a 20 mm cube on every configured printer
+# ======================================================================
+def cube_stl(size: float = 20.0) -> bytes:
+    v = [(x, y, z) for x in (0, size) for y in (0, size) for z in (0, size)]
+    faces = [(0, 2, 3), (0, 3, 1), (4, 5, 7), (4, 7, 6), (0, 1, 5), (0, 5, 4),
+             (2, 6, 7), (2, 7, 3), (0, 4, 6), (0, 6, 2), (1, 3, 7), (1, 7, 5)]
+    out = bytearray(b"cube".ljust(80, b" ") + struct.pack("<I", len(faces)))
+    for a, b, c in faces:
+        out += struct.pack("<3f", 0, 0, 0)
+        for i in (a, b, c):
+            out += struct.pack("<3f", *v[i])
+        out += b"\0\0"
+    return bytes(out)
+
+
+async def self_test():
+    from fastapi.testclient import TestClient  # noqa: F401  (only to make sure deps are installed)
+    print(f"Orca: {orca_binary()}  vorhanden: {Path(orca_binary()).exists()}")
+    for p in PRINTER_INFO:
+        print(f"\n== {p['name']}  ({p['machine']})")
+        if p["error"]:
+            print("   FEHLER:", p["error"])
+            continue
+        print(f"   {len(p['processes'])} Prozessprofile, {len(p['filaments'])} Filamente")
+        print(f"   Standard: {p['default_process']}  |  {p['default_filament']}")
+
+        class FakeUpload:
+            file = __import__("io").BytesIO(cube_stl())
+        try:
+            r = await slice_model(model=FakeUpload, printer=p["id"], process=p["default_process"],
+                                  filament=p["default_filament"], supports="profile", brim="profile",
+                                  infill="", walls="", name="Testwuerfel")
+            t = r["time_s"] or 0
+            print(f"   OK: {r['file']}  {int(t // 60)} min  {r['weight_g']} g  ({r['slice_seconds']} s gerechnet)")
+        except HTTPException as e:
+            print(f"   FEHLER {e.status_code}: {e.detail}")
+
+
+# ======================================================================
+def main():
+    global CFG, PROFILES, PRINTER_INFO
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config", default=str(HERE / "config.toml"))
+    ap.add_argument("--test", action="store_true", help="Würfel auf allen Druckern slicen")
+    args = ap.parse_args()
+    CFG = load_config(Path(args.config))
+    PROFILES = build_profile_index()
+    PRINTER_INFO = build_printer_info()
+    if args.test:
+        asyncio.run(self_test())
+        return
+
+    s = CFG["server"]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=s["allowed_origins"],
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["X-Token", "Content-Type"],
+        allow_private_network=True,   # Chrome: page on the internet -> device in the LAN
+        max_age=3600,
+    )
+    app.add_middleware(BaseHTTPMiddleware, dispatch=guard)
+    ssl = {}
+    if s.get("cert") and s.get("key"):
+        ssl = {"ssl_certfile": str(HERE / s["cert"]), "ssl_keyfile": str(HERE / s["key"])}
+    uvicorn.run(app, host=s.get("host", "0.0.0.0"), port=s["port"], log_level="info", **ssl)
+
+
+if __name__ == "__main__":
+    main()

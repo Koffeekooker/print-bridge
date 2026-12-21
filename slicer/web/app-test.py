@@ -1,0 +1,477 @@
+#!/usr/bin/env python3
+"""App test of the Print Bridge with the Mini-Slicer: run after every publish-print-bridge.sh,
+before committing. Uses Google Chrome without a window and the real app files of this repository.
+
+  - the app is served like GitHub Pages: plain files, no COOP/COEP headers
+  - the Print Bridge service (server/slicer_server.py) runs with a test configuration,
+    the CORE One is a stand-in for PrusaLink that only stores what it receives
+  - nothing leaves the Mac; everything runs on 127.0.0.1 and is stopped at the end
+
+What is checked (each line OK / FEHLER, exit code = number of failures):
+  service worker + cross-origin isolation, loading a model through the file dialog, the sheet
+  "Slicen" with "Hier slicen" and "Am Mac slicen", slicing on the phone (same moves as OrcaSlicer,
+  thumbnails, no request to the outside), preview, sending + printing via the Mac, the same
+  settings sliced on the Mac (same moves), a printer only the Mac knows, slicing offline.
+
+usage: slicer/web/app-test.sh [MODEL.stl]   (the .sh sets up the Python environment once)
+"""
+import asyncio, http.server, json, os, re, socket, subprocess, sys, tempfile, threading, time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]                  # print-bridge
+TESTS = Path(os.path.expanduser('~/Projekte/slicer-tests'))
+MODEL = Path(sys.argv[1]) if len(sys.argv) > 1 else TESTS / 'parts' / 'cube20.stl'
+REFERENCE = TESTS / 'reference' / 'cube20'                  # Orca 2.5.3 G-code, phone start values
+CHROME = os.environ.get('CHROME', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+failures = 0
+
+
+def check(ok, text, detail=''):
+    global failures
+    failures += 0 if ok else 1
+    print(f"{'OK     ' if ok else 'FEHLER '} {text}{(' – ' + str(detail)) if detail else ''}", flush=True)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+def static_server(port):
+    """The repository's parent folder, like koffeekooker.github.io/<repo>/ (no COOP/COEP)."""
+    Quiet.extensions_map['.wasm'] = 'application/wasm'
+    Quiet.extensions_map['.js'] = 'text/javascript'
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', port),
+                                          lambda *a, **kw: Quiet(*a, directory=str(REPO.parent), **kw))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+class PrusaLink(http.server.BaseHTTPRequestHandler):
+    received = []
+
+    def do_PUT(self):
+        data = self.rfile.read(int(self.headers['Content-Length']))
+        PrusaLink.received.append({'path': self.path, 'bytes': len(data), 'key': self.headers.get('X-Api-Key'),
+                                   'print': self.headers.get('Print-After-Upload')})
+        self.send_response(201)
+        self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+def start_service(tmp, app_origin, mock_port):
+    port = free_port()
+    profiles = Path(os.path.expanduser('~/Projekte/orca-2.5.3/resources/profiles'))
+    cfg = tmp / 'config.toml'
+    cfg.write_text(f'''[server]
+host = "127.0.0.1"
+port = {port}
+token = "apptest"
+cert = ""
+key = ""
+jobs_dir = "{tmp / 'jobs'}"
+allowed_origins = ["{app_origin}"]
+profile_dirs = ["{profiles}"]
+
+[[printer]]
+id = "coreone"
+name = "CORE One"
+machine = "Prusa CORE One 0.4 nozzle"
+upload = "prusalink"
+host = "127.0.0.1:{mock_port}"
+api_key = "APPTEST"
+
+[[printer]]
+id = "mini"
+name = "Prusa MINI"
+machine = "Prusa MINI 0.4 nozzle"
+upload = "none"
+''')
+    proc = subprocess.Popen([sys.executable, str(REPO / 'server' / 'slicer_server.py'), '--config', str(cfg)],
+                            stdout=open(tmp / 'service.log', 'w'), stderr=subprocess.STDOUT)
+    for _ in range(50):
+        try:
+            socket.create_connection(('127.0.0.1', port), 0.2).close()
+            return proc, f'http://127.0.0.1:{port}'
+        except OSError:
+            time.sleep(0.2)
+    raise RuntimeError('Print Bridge service did not start: ' + (tmp / 'service.log').read_text()[-500:])
+
+
+def moves(text):
+    """G-code without comments, header, thumbnails and the settings block at the end."""
+    text = re.sub(r'; THUMBNAIL_BLOCK_START.*?; THUMBNAIL_BLOCK_END\n', '', text, flags=re.S)
+    text = text.split('; CONFIG_BLOCK_START')[0]
+    return [l.split(';')[0].rstrip() for l in text.splitlines() if l and not l.startswith(';')]
+
+
+async def main():
+    from playwright.async_api import async_playwright
+    tmp = Path(tempfile.mkdtemp(prefix='pb-apptest-'))
+    web_port, mock_port = free_port(), free_port()
+    web = static_server(web_port)
+    origin = f'http://127.0.0.1:{web_port}'
+    url = f'{origin}/{REPO.name}/'
+    mock = http.server.ThreadingHTTPServer(('127.0.0.1', mock_port), PrusaLink)
+    threading.Thread(target=mock.serve_forever, daemon=True).start()
+    service, service_url = start_service(tmp, origin, mock_port)
+    print(f'App {url}, Dienst {service_url}, Modell {MODEL.name}')
+    try:
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(executable_path=CHROME, headless=True)
+            ctx = await browser.new_context(viewport={'width': 412, 'height': 900}, locale='de-DE',
+                                            accept_downloads=True)
+            await ctx.add_init_script("localStorage.setItem('stlviewer.test', '1')")   # opens the test hook of the app
+            page = await ctx.new_page()
+            errors, requests = [], []
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+            page.on('request', lambda r: requests.append(r.url))
+
+            async def load_model():
+                await page.evaluate('document.getElementById("splash")?.classList.add("hide")')
+                await page.set_input_files('#fileInput', str(MODEL))
+                await page.wait_for_function('!document.getElementById("bPrint").disabled', timeout=30000)
+
+            async def open_print():
+                await page.click('#bPrint')
+                await page.wait_for_selector('#lsSlice', state='visible', timeout=20000)
+
+
+            async def slice_here():
+                await page.click('#lsSlice')
+                try:
+                    await page.wait_for_selector('#lsResult', state='visible', timeout=240000)
+                except Exception:
+                    print('Slicen ohne Ergebnis. Menü:', (await page.inner_text('#printLocal'))[-600:].replace('\n', ' | '), '| Konsole:', errors[:5])
+                    raise
+                return await page.inner_text('#lsResTable')
+
+            # 1. service worker: slicer cached, page isolated after the first reload
+            await page.goto(url)
+            await page.wait_for_function('navigator.serviceWorker.controller !== null || '
+                                         'navigator.serviceWorker.ready.then(() => false)', timeout=60000)
+            keys = []
+            for _ in range(240):
+                keys = await page.evaluate('caches.keys()')
+                if any(k.startswith('printbridge.slicer-') for k in keys) and \
+                        await page.evaluate('navigator.serviceWorker.controller !== null'):
+                    break
+                await asyncio.sleep(0.5)
+            check(any(k.startswith('printbridge.slicer-') for k in keys), 'Slicer im Offline-Speicher', keys)
+            await page.evaluate(f"localStorage.setItem('printbridge.slicer', JSON.stringify("
+                                f"{{url: '{service_url}', token: 'apptest', last: {{}}, where: 'local'}}))")
+            await page.reload()
+            await page.wait_for_timeout(1500)
+            check(await page.evaluate('self.crossOriginIsolated'), 'Seite isoliert (COOP/COEP vom Service Worker)')
+
+            # 6c. version 1.1: second printer, profiles, infill pictures, brim, rotation (Mac connected again)
+            await page.evaluate(f"localStorage.setItem('printbridge.slicer', JSON.stringify("
+                                f"{{url: '{service_url}', token: 'apptest', last: {{}}, where: 'local'}}))")
+            await page.reload()
+            await page.wait_for_timeout(1500)
+            await load_model()
+            await open_print()
+            await page.wait_for_timeout(1000)                # printers of the Mac arrive in the background
+            procs = await page.eval_on_selector_all('#lsProc option', 'o => o.map(x => x.textContent)')
+            pats = await page.eval_on_selector_all('[data-lspat]', 'b => b.map(x => x.dataset.lspat + (x.querySelector("svg") ? "+Bild" : ""))')
+            brims = await page.eval_on_selector_all('[data-lsbrim]', 'b => b.map(x => x.textContent)')
+            gap_hidden = not await page.is_visible('#lsGapRow')
+            await page.click('[data-lsbrim="3"]')
+            gap_shown = await page.is_visible('#lsGapRow')
+            await page.click('[data-lsbrim="0"]')
+            check(procs == ['0.10mm FAST DETAIL', '0.15mm STRUCTURAL', '0.15mm SPEED', '0.20mm STRUCTURAL', '0.20mm SPEED']
+                  and pats == ['crosshatch+Bild', 'gyroid+Bild', 'adaptivecubic+Bild'] and brims == ['Aus', '3 mm', '5 mm', '10 mm']
+                  and gap_hidden and gap_shown, 'Einstellungen 1.1 (Profile, Muster mit Bild, Brim mit Abstand)',
+                  f'{procs} {pats} {brims} Abstand {gap_hidden}/{gap_shown}')
+            # bed temperature: shown from the filament profile, typed in, back to the profile
+            await page.select_option('#lsFil', 'Generic PETG')
+            await page.wait_for_timeout(500)
+            shown = (await page.input_value('#lsBedF'), await page.input_value('#lsBedO'))
+            await page.fill('#lsBedF', '90')
+            await page.press('#lsBedF', 'Enter')
+            hand = await page.inner_text('#lsBedHint')
+            table = await slice_here()
+            used = re.search(r'Bett[^\n]*\t([^\n]*)', table)
+            await page.click('#lsLoad')                       # "Profil laden" (1.2): back to the profile values
+            await page.wait_for_timeout(500)
+            back = (await page.input_value('#lsBedF'), 'von Hand' in await page.inner_text('#lsBedHint'))
+            check(shown == ('85', '85') and 'von Hand' in hand and used and used[1] == '90 / 85 °C' and back == ('85', False),
+                  'Betttemperatur PETG aus dem Profil, von Hand 90 °C, zurück zum Profil',
+                  f'Profil {shown}, Ergebnis {used[1] if used else "–"}, zurück {back}')
+            await page.select_option('#lsFil', 'Generic PLA')
+            await page.select_option('#lsPrn', 'coreonel_hf')
+            procs = await page.eval_on_selector_all('#lsProc option', 'o => o.map(x => x.textContent)')
+            check(await page.input_value('#lsProc') == '0.20mm SPEED @CORE One L HF 0.4' and len(procs) == 5,
+                  'CORE One L HF: Druckprofile', procs)
+            table = await slice_here()
+            async with page.expect_download() as d:
+                await page.click('#lsDownload')
+            gfile = tmp / (await d.value).suggested_filename
+            await (await d.value).save_as(gfile)
+            gl = gfile.read_text()
+            ref_l = sorted((TESTS / 'reference' / 'cube20-l').glob('*.gcode'))
+            same = bool(ref_l) and moves(ref_l[0].read_text()) == moves(gl)
+            prn = '; printer_settings_id = Prusa CORE One L HF 0.4 nozzle' in gl
+            check(same and prn, 'CORE One L HF: gleiche Bewegungen wie OrcaSlicer 2.5.3',
+                  f'{gfile.name}, Bewegungen gleich {same}, Druckerprofil {prn}')
+            hint = await page.inner_text('#lsSendHint')
+            check('nicht in der Mac-Konfiguration' in hint and not await page.is_visible('#lsSend')
+                  and await page.is_disabled('#lsMac'), 'CORE One L HF ohne Mac-Eintrag: nur Herunterladen, Am Mac slicen gesperrt', hint)
+            # block 5: MINI is now one of the slicer's own printers (and in the Mac test config, so not "nur Mac")
+            choices = await page.eval_on_selector_all('#lsPrn option', 'o => o.map(x => x.value)')
+            await page.select_option('#lsPrn', 'mini')
+            await page.wait_for_timeout(300)
+            table = await slice_here()
+            async with page.expect_download() as d:
+                await page.click('#lsDownload')
+            gfile = tmp / (await d.value).suggested_filename
+            await (await d.value).save_as(gfile)
+            gm = gfile.read_text()
+            ref_m = sorted((TESTS / 'reference' / 'cube20-mini').glob('*.gcode'))
+            same = bool(ref_m) and moves(ref_m[0].read_text()) == moves(gm)
+            prn = '; printer_settings_id = Prusa MINI 0.4 nozzle' in gm
+            thumbs = re.findall(r'^; thumbnail(?:_QOI|_PNG)? begin (\d+x\d+)', gm, re.M)
+            mac_ok = not await page.is_disabled('#lsMac')
+            check(same and prn and thumbs == ['16x16', '220x124', '200x240', '640x480'] and mac_ok
+                  and len([c for c in choices if not c.startswith('mac:')]) == 8 and 'mac:mini' not in choices,
+                  'MINI: eigener Drucker, gleiche Bewegungen wie OrcaSlicer 2.5.3, Vorschaubilder des MINI, Am Mac slicen möglich',
+                  f'{gfile.name}, Bewegungen gleich {same}, Druckerprofil {prn}, Bilder {thumbs}, Mac {mac_ok}, Liste {choices}')
+            await page.select_option('#lsPrn', 'coreone')
+            await page.click('#bPrint')                       # close the print sheet
+            await page.wait_for_timeout(300)
+            # rotation: 45° about Z turns the 20 mm cube into 28.3 x 28.3 mm, Z− turns it back
+            await page.click('#bOrient')
+            await page.click('[data-rstep="45"]')
+            await page.click('[data-rot="z"][data-dir="1"]')
+            d45 = await page.inner_text('#dims')
+            await page.click('[data-rot="z"][data-dir="-1"]')
+            d0 = await page.inner_text('#dims')
+            await page.fill('#rotFree', '30')
+            await page.press('#rotFree', 'Enter')
+            free_on = await page.eval_on_selector('#rotFree', 'e => e.classList.contains("on")')
+            await page.click('[data-rstep="90"]')
+            check('X 28,3 · Y 28,3' in d45 and 'X 20,0 · Y 20,0' in d0 and free_on, 'Drehen um 45° und zurück, freier Winkel',
+                  f'{d45.splitlines()[0]} → {d0.splitlines()[0]}')
+            await page.click('#bOrient')
+
+            # 6d. version 1.2
+            await open_print()
+            await page.select_option('#lsPrn', 'coreone')
+            await page.select_option('#lsFil', 'Generic PETG')
+            await page.wait_for_timeout(500)
+            # nozzle temperature: from the filament profile, typed in, same G-code here and on the Mac
+            noz = (await page.input_value('#lsNozF'), await page.input_value('#lsNozO'))
+            nf, no = int(noz[0]) + 5, int(noz[1]) + 3
+            await page.fill('#lsNozF', str(nf))
+            await page.press('#lsNozF', 'Enter')
+            await page.fill('#lsNozO', str(no))
+            await page.press('#lsNozO', 'Enter')
+            noz_hint = await page.inner_text('#lsNozHint')
+            table = await slice_here()
+            async with page.expect_download() as d:
+                await page.click('#lsDownload')
+            gn_here = tmp / ('noz-here-' + (await d.value).suggested_filename)
+            await (await d.value).save_as(gn_here)
+            await page.click('#lsMac')
+            await page.wait_for_selector('#lsResult', state='visible', timeout=600000)
+            async with page.expect_download() as d:
+                await page.click('#lsDownload')
+            gn_mac = tmp / ('noz-mac-' + (await d.value).suggested_filename)
+            await (await d.value).save_as(gn_mac)
+            tn_here, tn_mac = gn_here.read_text(), gn_mac.read_text()
+            cfg = lambda t: (re.search(r'^; nozzle_temperature_initial_layer = (\d+)', t, re.M), re.search(r'^; nozzle_temperature = (\d+)', t, re.M))
+            ch, cm = cfg(tn_here), cfg(tn_mac)
+            m104 = re.findall(r'^M10[49] S(\d+)', tn_here.split('; CONFIG_BLOCK_START')[0], re.M)
+            check(all(x.isdigit() for x in noz) and 'von Hand' in noz_hint and ch[0] and cm[0] and (ch[0][1], ch[1][1]) == (str(nf), str(no))
+                  and (cm[0][1], cm[1][1]) == (str(nf), str(no)) and str(nf) in m104 and moves(tn_here) == moves(tn_mac),
+                  f'Düsentemperatur PETG aus dem Profil, von Hand {nf} / {no} °C: im G-Code, hier und am Mac gleich',
+                  f'Profil {noz}, hier {ch[0][1] if ch[0] else "–"}/{ch[1][1] if ch[1] else "–"}, Mac {cm[0][1] if cm[0] else "–"}/{cm[1][1] if cm[1] else "–"}, M104/M109 {sorted(set(m104))}')
+            # "Profil laden" resets everything that was changed
+            await page.select_option('#lsInfill', '30')
+            await page.click('[data-lsbrim="5"]')
+            await page.click('#lsLoad')
+            await page.wait_for_timeout(600)
+            reset = (await page.input_value('#lsInfill'), await page.input_value('#lsNozF'), await page.input_value('#lsNozO'),
+                     await page.is_visible('#lsGapRow'))
+            check(reset == ('15', noz[0], noz[1], False), 'Profil laden setzt Infill, Brim und Düsentemperatur zurück', reset)
+            # question when switching with changed values; none without
+            await page.select_option('#lsInfill', '30')
+            await page.select_option('#lsFil', 'Generic PLA')
+            await page.wait_for_selector('#dialog.show', timeout=3000)
+            ask_ids = await page.evaluate("[...document.querySelectorAll('#dlgButtons button')].map(b => b.dataset.id).join()")
+            await page.click('#dlgButtons [data-id="no"]')
+            kept = (await page.input_value('#lsFil'), await page.input_value('#lsInfill'))
+            await page.select_option('#lsFil', 'Generic PLA')
+            await page.wait_for_selector('#dialog.show', timeout=3000)
+            await page.click('#dlgButtons [data-id="ok"]')
+            await page.wait_for_timeout(600)
+            after = (await page.input_value('#lsFil'), await page.input_value('#lsInfill'), await page.input_value('#lsNozF'))
+            await page.select_option('#lsFil', 'Generic PETG')
+            await page.wait_for_timeout(300)
+            no_ask = not await page.is_visible('#dialog.show') and await page.input_value('#lsFil') == 'Generic PETG'
+            check(ask_ids == 'ok,no' and kept == ('Generic PETG', '30') and after[:2] == ('Generic PLA', '15')
+                  and after[2].isdigit() and after[2] != noz[0] and no_ask,
+                  'Wechsel des Filaments mit geänderten Werten fragt nach (Abbrechen behält, Verwerfen lädt das Profil), ohne Änderung nicht',
+                  f'{ask_ids}, {kept}, {after}, ohne Rückfrage {no_ask}')
+            await page.select_option('#lsFil', 'Generic PLA')
+            # nothing is kept: a new model and a restart give the profile values
+            await page.select_option('#lsWalls', '5')
+            await page.select_option('#lsInfill', '40')
+            await page.click('#bPrint'); await page.wait_for_timeout(300)
+            await page.evaluate('document.getElementById("splash")?.classList.add("hide")')
+            await page.set_input_files('#fileInput', str(MODEL))     # same file again = a new load (the rotated one is dirty: ask)
+            await page.wait_for_selector('#dialog.show', timeout=5000)
+            await page.click('#dlgButtons [data-id="discard"]')
+            await page.wait_for_timeout(800)
+            await open_print()
+            fresh = (await page.input_value('#lsWalls'), await page.input_value('#lsInfill'))
+            await page.select_option('#lsWalls', '6')
+            await page.reload()
+            await page.wait_for_timeout(1500)
+            await load_model()
+            await open_print()
+            saved = await page.evaluate("localStorage.getItem('printbridge.minislicer')")
+            restart = (await page.input_value('#lsWalls'), await page.input_value('#lsInfill'))
+            check(fresh == ('3', '15') and restart == ('3', '15') and '"walls"' not in saved and '"infill"' not in saved,
+                  'Neues Modell und Neustart: wieder Profilwerte, geänderte Werte nicht gespeichert', f'neues Modell {fresh}, Neustart {restart}')
+            # one row: the choices stand next to each other at 412 and 360 px
+            rows = {}
+            for w in (412, 360):
+                await page.set_viewport_size({'width': w, 'height': 900})
+                await page.wait_for_timeout(300)
+                await page.click('[data-lsbrim="3"]')                # shows the "Abstand" row too
+                rows[w] = await page.evaluate("""() => [...document.querySelectorAll('#printLocal .row.one')].filter(r => r.offsetParent).map(r => {
+                    const k = [...r.children].filter(c => c.offsetParent); const tops = k.map(c => { const b = c.getBoundingClientRect(); return b.top + b.height / 2; });
+                    const rr = r.getBoundingClientRect(), last = k[k.length - 1].getBoundingClientRect();
+                    return { id: r.id || r.firstElementChild.textContent.trim(), same: Math.max(...tops) - Math.min(...tops) < 3, inside: last.right <= rr.right + 1 && r.scrollWidth <= r.clientWidth + 1,
+                             d: [Math.round(Math.max(...tops) - Math.min(...tops)), Math.round(last.right - rr.right), r.scrollWidth - r.clientWidth] } })""")
+                await page.click('[data-lsbrim="0"]')
+            bad_rows = {w: [(r['id'], r['d']) for r in rs if not (r['same'] and r['inside'])] for w, rs in rows.items()}
+            check(all(not b for b in bad_rows.values()) and all(len(rs) >= 8 for rs in rows.values()),
+                  'Auswahlknöpfe im Menü „Slicen“ stehen auf einer Zeile (412 und 360 px Breite)', bad_rows)
+            await page.set_viewport_size({'width': 412, 'height': 900})
+            # status of the Mac service: green / red / grey
+            dot = lambda sel='#printBody': page.get_attribute(sel + ' .macStat', 'data-state')
+            await page.wait_for_function("document.querySelector('#printBody .macStat').dataset.state === 'ok'", timeout=10000)
+            st_ok = await dot()
+            await page.click('#bPrint'); await page.wait_for_timeout(300)
+            await page.evaluate("localStorage.setItem('printbridge.slicer', JSON.stringify({url: 'http://127.0.0.1:9', token: 'x', last: {}, where: 'local'}))")
+            await page.reload(); await page.wait_for_timeout(1500)
+            await load_model(); await open_print()
+            await page.wait_for_function("document.querySelector('#printBody .macStat').dataset.state === 'down'", timeout=10000)
+            st_down, txt_down = await dot(), await page.inner_text('#printBody .macStat')
+            del errors[:]                                            # (Chrome refuses port 9: that error belongs to this check)
+            await page.click('#bPrint'); await page.wait_for_timeout(300)
+            await page.evaluate("localStorage.setItem('printbridge.slicer', JSON.stringify({url: '', token: '', last: {}, where: 'local'}))")
+            await page.reload(); await page.wait_for_timeout(1500)
+            await load_model(); await open_print()
+            st_none, txt_none = await dot('#printSetup'), await page.inner_text('#printSetup .macStat')
+            check((st_ok, st_down, st_none) == ('ok', 'down', 'none') and 'nicht erreichbar' in txt_down and 'nicht konfiguriert' in txt_none,
+                  'Mac-Anzeige: grün verbunden, rot nicht erreichbar, grau nicht konfiguriert (mit Text)', f'{st_ok} / {st_down} "{txt_down}" / {st_none} "{txt_none}"')
+            await page.evaluate(f"localStorage.setItem('printbridge.slicer', JSON.stringify({{url: '{service_url}', token: 'apptest', last: {{}}, where: 'local'}}))")
+            await page.reload(); await page.wait_for_timeout(1500)
+            await load_model()
+
+            # coordinate system in the viewer: X, Y, Z at the bed's origin, size follows the bed
+            def axes_js(): return """() => { const v = window.__stlviewer, out = {};
+                v.scene.traverse(o => { if (o.userData.axis) { out[o.userData.axis] = out[o.userData.axis] || {}; out[o.userData.axis][o.isSprite ? 'label' : 'bar'] = o.position.toArray().map(x => Math.round(x)); } });
+                let bed = null; v.scene.traverse(o => { if (o.isLineSegments && o.geometry.type === 'EdgesGeometry') { o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox; bed = [Math.round(b.max.x - b.min.x), Math.round(b.max.y - b.min.y)]; } });
+                return { out, bed } }"""
+            ax = await page.evaluate(axes_js())
+            ok_axes = all(k in ax['out'] and 'bar' in ax['out'][k] and 'label' in ax['out'][k] for k in 'XYZ')
+
+            check(ok_axes and ax['bed'] == [250, 220], 'Koordinatensystem X, Y, Z am Bettursprung in der Ansicht (CORE One, Bett 250 × 220)', ax)
+            await open_print()
+            await page.select_option('#lsPrn', 'coreonel_hf')
+            await page.wait_for_timeout(500)
+            ax2 = await page.evaluate(axes_js())
+            len_l = ax2['out']['X']['label'][0]
+            check(ax2['bed'] == [300, 300] and all(k in ax2['out'] for k in 'XYZ') and len_l > ax['out']['X']['label'][0],
+                  'Koordinatensystem nach dem Druckerwechsel mit der Bettgröße des CORE One L (300 × 300)', ax2)
+            await page.select_option('#lsPrn', 'coreone')
+            # G-code preview: bed outline and axes (red, green, blue pixels near the origin)
+            table = await slice_here()
+            await page.click('#lsPreview')
+            await page.wait_for_selector('#gcPrev.show', timeout=30000)
+            await page.wait_for_timeout(300)
+            px = await page.evaluate("""() => { const c = document.getElementById('gcCanvas'), g = c.getContext('2d');
+                const d = g.getImageData(0, 0, c.width, c.height).data, n = {r: 0, g: 0, b: 0};
+                for (let i = 0; i < d.length; i += 4) { const R = d[i], G = d[i+1], B = d[i+2], A = d[i+3]; if (A < 200) continue;
+                  if (Math.abs(R-229)<12 && Math.abs(G-57)<12 && Math.abs(B-53)<12) n.r++;
+                  if (Math.abs(R-67)<12 && Math.abs(G-160)<12 && Math.abs(B-71)<12) n.g++;
+                  if (Math.abs(R-30)<12 && Math.abs(G-136)<12 && Math.abs(B-229)<12) n.b++; }
+                return n }""")
+            check(px['r'] > 20 and px['g'] > 20 and px['b'] > 5, 'Vorschau: Achsen X, Y, Z am Bettursprung sichtbar', px)
+            await page.click('#gcClose')
+            # alignment: grey ghost of the state before the change, until the next change
+            await page.click('#bOrient')
+            ghost0 = await page.evaluate('window.__stlviewer.ghost === null')
+            await page.click('[data-rstep="45"]')
+            await page.click('[data-rot="z"][data-dir="1"]')
+            g1 = await page.evaluate('window.__stlviewer.ghost ? window.__stlviewer.ghost.children.length : 0')
+            await page.wait_for_timeout(1500)
+            g2 = await page.evaluate('window.__stlviewer.ghost ? window.__stlviewer.ghost.children.length : 0')
+            await page.click('[data-rot="x"][data-dir="1"]')
+            m_now = await page.evaluate('window.__stlviewer.ghost.children[0].matrix.toArray().map(x => +x.toFixed(2)).join()')
+            await page.click('[data-rot="x"][data-dir="-1"]')       # back to flat: the orientation is remembered per file
+            await page.click('[data-rot="z"][data-dir="-1"]')
+            await page.click('#bOrient')
+            await page.evaluate('document.getElementById("splash")?.classList.add("hide")')
+            await page.set_input_files('#fileInput', str(MODEL))
+            await page.wait_for_selector('#dialog.show', timeout=5000)
+            await page.click('#dlgButtons [data-id="discard"]')
+            await page.wait_for_timeout(800)
+            g3 = await page.evaluate('window.__stlviewer.ghost === null')
+            check(ghost0 and g1 == 1 and g2 == 1 and g3, 'Ausrichten: graues Abbild des alten Stands bleibt bis zur nächsten Änderung, neues Modell löscht es',
+                  f'vorher keins {ghost0}, nach Drehen {g1}, später {g2}, nach neuem Modell weg {g3}')
+            # settings of the Print Bridge: orange as the default colour
+            await page.click('#btnSettings')
+            orange = await page.evaluate("document.getElementById('colorOrange') ? document.getElementById('colorPick').value : null")
+            await page.evaluate("document.getElementById('colorPick').value = '#2255cc'; document.getElementById('colorPick').dispatchEvent(new Event('input'))")
+            await page.click('#colorOrange')
+            after_orange = (await page.input_value('#colorPick'), await page.evaluate("JSON.parse(localStorage.getItem('stlviewer.settings')).color"))
+            check(orange == '#ff8a1f' and after_orange == ('#ff8a1f', '#ff8a1f'), 'Einstellungen: Standardfarbe Orange ist da und voreingestellt', f'{orange} {after_orange}')
+            await page.click('#btnSettings')
+            await open_print()
+
+            # 6b. memory warning: a device that reports 0.25 GB is asked before slicing; "Abbrechen" stops without a result
+            await page.evaluate("Object.defineProperty(navigator, 'deviceMemory', { value: 0.25, configurable: true })")
+            await page.click('#lsSlice')
+            await page.wait_for_selector('#dialog.show', timeout=20000)
+            mem_ids = await page.evaluate("[...document.querySelectorAll('#dlgButtons button')].map(b => b.dataset.id).join()")
+            await page.click('#dlgButtons [data-id="cancel"]')
+            await page.wait_for_timeout(800)
+            shown = await page.is_visible('#lsResult')
+            check(mem_ids == 'cancel,go' and not shown, 'Speicherwarnung vor dem Slicen: Frage mit Abbrechen und Trotzdem slicen, Abbrechen slict nicht',
+                  f'{mem_ids}, Ergebnis sichtbar {shown}')
+
+            # 7. offline: web server stopped, the app comes from the service worker
+            web.shutdown()
+            web.server_close()
+            await page.reload()
+            await page.wait_for_timeout(1500)
+            await load_model()
+            await open_print()
+            t0 = time.time()
+            table = await slice_here()
+            check('Schichten' in table, f'Offline gesliced in {time.time() - t0:.1f} s')
+
+            check(not errors, 'Keine Fehler in der Konsole', errors[:3])
+            await browser.close()
+    finally:
+        service.terminate()
+        mock.shutdown()
+    print('Alles in Ordnung.' if not failures else f'{failures} Fehler.')
+    sys.exit(failures)
+
+
+asyncio.run(main())

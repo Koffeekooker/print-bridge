@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini-Slicer – Test</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 1.2rem; max-width: 46rem; color: #222; }
+  h1 { font-size: 1.3rem; } fieldset { border: 1px solid #ccc; border-radius: 6px; margin: .8rem 0; }
+  label { display: inline-block; margin: .2rem .8rem .2rem 0; } input[type=number] { width: 4.5rem; }
+  progress { width: 100%; } table { border-collapse: collapse; margin-top: .6rem; }
+  td, th { border: 1px solid #ccc; padding: .2rem .5rem; text-align: left; font-variant-numeric: tabular-nums; }
+  #status { min-height: 1.4em; } .err { color: #b00; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Mini-Slicer – Test im Browser</h1>
+<p id="env"></p>
+<fieldset><legend>Modell und Einstellungen</legend>
+  <label>STL <input type="file" id="file" accept=".stl"></label><br>
+  <label>Drucker <select id="printer"></select></label>
+  <label>Profil <select id="process"></select></label>
+  <label>Filament <select id="filament"></select></label><br>
+  <label>Wandlinien <input type="number" id="walls" min="1" max="6" value="3"></label>
+  <label>Brim <select id="brimWidth"></select> mm</label>
+  <label>Abstand <select id="brimGap"></select> mm</label><br>
+  <label>Infill <input type="number" id="infill" min="0" max="100" value="15"> %</label>
+  <label>Muster <select id="pattern"></select></label><br>
+  <label>Stützen <select id="supports"><option value="off">aus</option><option value="bed">nur vom Druckbett</option><option value="everywhere">überall</option></select></label>
+  <label>Überhangwinkel <input type="number" id="overAngle" min="20" max="80" value="45"> °</label><br>
+  <button id="go">Slicen starten</button> <button id="cancel" disabled>Abbrechen</button>
+  <button id="tests">Testteile slicen</button>
+</fieldset>
+<progress id="bar" max="100" value="0"></progress>
+<div id="status"></div>
+<div id="result"></div>
+<table id="table" hidden><thead><tr><th>Fall</th><th>Zeit</th><th>Druckzeit</th><th>Filament</th><th>Schichten</th></tr></thead><tbody></tbody></table>
+<script type="module">
+import { FILAMENTS, DEFAULTS, PRINTERS, INFILL_PATTERNS, BRIM_WIDTHS, BRIM_GAPS, processLabel } from './slicer-settings.js';
+import { initSlicer, slice as runSlice, cancelSlice } from './minislicer-client.js';
+
+const $ = id => document.getElementById(id);
+$('env').textContent = `Kerne: ${navigator.hardwareConcurrency}, crossOriginIsolated: ${self.crossOriginIsolated}`;
+for (const f of FILAMENTS) $('filament').add(new Option(f));
+for (const k of Object.keys(PRINTERS)) $('printer').add(new Option(PRINTERS[k].label, k));
+for (const v of INFILL_PATTERNS) $('pattern').add(new Option(v));
+for (const v of BRIM_WIDTHS) $('brimWidth').add(new Option(v || 'aus', v));
+for (const v of BRIM_GAPS) $('brimGap').add(new Option(v, v));
+$('brimGap').value = DEFAULTS.brimGap;
+function fillProcesses() {
+  const P = PRINTERS[$('printer').value];
+  $('process').innerHTML = '';
+  for (const p of P.processes) $('process').add(new Option(processLabel(p), p, false, p === P.process));
+}
+$('printer').onchange = fillProcesses;
+fillProcesses();
+
+// The reference cases of version 1.1 (slicer-tests/scripts/cases.txt) as phone settings
+const CASES = {
+  'cube20':         ['cube20.stl', {}],
+  'benchy':         ['benchy.stl', {}],
+  'benchy-organic': ['benchy.stl', { supports: 'everywhere' }],
+  'kaffeeclip':     ['kaffeeclip-clip.stl', { filament: 'Generic PETG', infill: 25 }],
+  'boxhex':         ['boxhex-box.stl', { filament: 'Generic PETG', process: '0.20mm SPEED @CORE One 0.4', brimWidth: 5 }],
+  'bunny-organic':  ['bunny.stl', { process: '0.15mm STRUCTURAL @CORE One 0.4', walls: 2, supports: 'bed' }],
+  'benchy-gyroid':  ['benchy.stl', { process: '0.15mm SPEED @CORE One 0.4', pattern: 'gyroid', infill: 20 }],
+  'clip-adaptive':  ['kaffeeclip-clip.stl', { filament: 'Generic PETG', pattern: 'adaptivecubic', infill: 25 }],
+  'cube20-l':       ['cube20.stl', { printer: 'coreonel_hf' }],
+  'benchy-l-petg':  ['benchy.stl', { printer: 'coreonel_hf', filament: 'Generic PETG', process: '0.28mm DRAFT @CORE One L HF 0.4', brimWidth: 3, brimGap: 0.2 }],
+  'boxhex-l':       ['boxhex-box.stl', { printer: 'coreonel_hf', process: '0.25mm STRUCTURAL @CORE One L HF 0.4', pattern: 'adaptivecubic', brimWidth: 10, brimGap: 0 }],
+};
+
+initSlicer();
+
+async function slice(stl, name, settings) {
+  $('cancel').disabled = false;
+  try {
+    const r = await runSlice({ stl, name, settings, onProgress: (p, t) => {
+      $('bar').value = p; $('status').textContent = `${p} % – ${t}`;
+    } });
+    $('bar').value = 100;
+    return r;
+  } finally { $('cancel').disabled = true; }
+}
+
+function settingsFromForm() {
+  const s = {};
+  for (const k of Object.keys(DEFAULTS)) {
+    const el = $(k); if (!el) continue;
+    s[k] = el.type === 'number' || ['brimWidth', 'brimGap'].includes(k) ? Number(el.value) : el.value;
+  }
+  return s;
+}
+
+function showResult(name, r) {
+  const url = URL.createObjectURL(new Blob([r.gcode], { type: 'text/x-gcode' }));
+  $('result').innerHTML = '';
+  const a = Object.assign(document.createElement('a'), { href: url, download: name.replace(/\.stl$/i, '') + '.gcode', textContent: 'G-Code herunterladen' });
+  const p = document.createElement('p');
+  p.textContent = `Fertig in ${r.seconds.toFixed(1)} s – Druckzeit ${r.stats.time}, ${r.stats.filamentMm / 1000} m / ${r.stats.filamentG} g, ${r.stats.layers} Schichten. `;
+  p.append(a); $('result').append(p);
+}
+
+$('go').onclick = async () => {
+  const f = $('file').files[0];
+  if (!f) { $('status').textContent = 'Bitte zuerst eine STL wählen.'; return; }
+  try { showResult(f.name, await slice(await f.arrayBuffer(), f.name, settingsFromForm())); }
+  catch (err) { $('status').innerHTML = err.canceled ? 'Abgebrochen.' : `<span class="err">${err.message}</span>`; $('bar').value = 0; }
+};
+$('cancel').onclick = () => cancelSlice();
+
+// Runs all reference cases, stores the G-codes via the test server (PUT /results/…)
+async function runTests(only) {
+  $('table').hidden = false;
+  const summary = [];
+  for (const [c, [stl, settings]] of Object.entries(CASES)) {
+    if (only && !only.includes(c)) continue;
+    const buf = await (await fetch('test-parts/' + stl)).arrayBuffer();
+    const row = $('table').tBodies[0].insertRow(); row.insertCell().textContent = c;
+    try {
+      const r = await slice(buf, stl, settings);
+      for (const v of [r.seconds.toFixed(1) + ' s', r.stats.time, r.stats.filamentG + ' g', r.stats.layers]) row.insertCell().textContent = v;
+      await fetch(`results/${c}.gcode`, { method: 'PUT', body: r.gcode });
+      summary.push({ case: c, seconds: r.seconds, stats: r.stats });
+    } catch (err) {
+      row.insertCell().textContent = 'Fehler: ' + err.message;
+      summary.push({ case: c, error: err.message, log: err.log?.slice(-20) });
+    }
+  }
+  await fetch('results/summary.json', { method: 'PUT', body: JSON.stringify({ cores: navigator.hardwareConcurrency, isolated: self.crossOriginIsolated, ua: navigator.userAgent, summary }, null, 1) });
+  $('status').textContent = 'Tests fertig.';
+  document.title = 'Mini-Slicer – Tests fertig';
+}
+$('tests').onclick = () => runTests();
+const q = new URLSearchParams(location.search).get('tests');
+if (q !== null) runTests(q ? q.split(',') : null);
+</script>
+</body>
+</html>

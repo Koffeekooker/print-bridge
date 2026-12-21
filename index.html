@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <!-- viewport-fit=cover lets the canvas use the whole screen incl. camera cut-out -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#14171c">
+  <title>STL Viewer</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <style>
+    /* ---------- Basic look: dark theme, large touch targets ---------- */
+    :root {
+      --bg: #14171c;
+      --panel: #1e232b;
+      --panel2: #262c36;
+      --line: #343b47;
+      --text: #e8ebef;
+      --muted: #9aa3b0;
+      --accent: #ff8a1f;      /* orange like a hotend */
+      --ok: #3ecf7a;
+      --bad: #ff5a5a;
+      --glass: rgba(30,35,43,.88);
+      --warn-bg: #3a1d1d;
+      --safe-b: env(safe-area-inset-bottom, 0px);
+      --safe-t: env(safe-area-inset-top, 0px);
+    }
+    /* Light theme ("Hell"): Bauhaus paper colours */
+    :root[data-theme="light"] {
+      --bg: #efece5; --panel: #fbfaf7; --panel2: #e8e4db; --line: #d3cdc1;
+      --text: #1a1a1a; --muted: #6b665d; --accent: #d9541a; --ok: #1f8a4c; --bad: #c62828;
+      --glass: rgba(251,250,247,.92); --warn-bg: #fde7e4;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    .ic { display: inline-flex; line-height: 0; }
+    #bar button .ic svg { width: 26px; height: 26px; }
+    .iconbtn .ic svg { width: 22px; height: 22px; }
+
+    /* Splash screen */
+    #splash { position: fixed; inset: 0; z-index: 50; background: var(--bg); color: var(--text);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      transition: opacity .45s ease; }
+    #splash.hide { opacity: 0; pointer-events: none; }
+    #splash .name { font: 700 28px/1.1 system-ui, sans-serif; letter-spacing: .5px; }
+    #splash .ver { color: var(--muted); font-size: 14px; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+      font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+    button { font: inherit; color: inherit; }
+
+    /* The 3D canvas fills everything behind the UI */
+    #view { position: fixed; inset: 0; touch-action: none; }
+    #view canvas { display: block; width: 100%; height: 100%; }
+
+    /* ---------- Top bar ---------- */
+    #top { position: fixed; left: 0; right: 0; top: 0; padding: calc(var(--safe-t) + 8px) 12px 8px;
+      display: flex; align-items: center; gap: 10px;
+      background: linear-gradient(var(--bg) 40%, transparent); pointer-events: none; }
+    #top > * { pointer-events: auto; }
+    #fileName { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #fileName small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+    .iconbtn { width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--line);
+      background: var(--panel); display: grid; place-items: center; font-size: 20px; }
+
+    /* Dimension badge (always visible when a model is loaded) */
+    #dims { position: fixed; left: 12px; top: calc(var(--safe-t) + 62px); padding: 6px 10px;
+      background: var(--glass); border: 1px solid var(--line); border-radius: 10px;
+      font: 600 13px/1.3 ui-monospace, Menlo, monospace; display: none; }
+    #dims .fit { font: 400 12px system-ui, sans-serif; }
+    #dims .fit.ok { color: var(--ok); }  #dims .fit.bad { color: var(--bad); }
+
+    /* ---------- Bottom toolbar ---------- */
+    #bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-around;
+      padding: 6px 4px calc(var(--safe-b) + 6px); background: var(--panel); border-top: 1px solid var(--line); z-index: 5; }
+    #bar button { flex: 1; background: none; border: 0; padding: 6px 0; display: flex; flex-direction: column;
+      align-items: center; gap: 2px; font-size: 11px; color: var(--muted); }
+    #bar button .ic { line-height: 0; }
+    #bar button.on { color: var(--accent); }
+    #bar button:disabled { opacity: .35; }
+
+    /* ---------- Bottom sheets (panels that slide up) ---------- */
+    .sheet { position: fixed; left: 0; right: 0; bottom: calc(var(--safe-b) + 62px); max-height: 62vh; overflow: auto;
+      background: var(--panel); border-top: 1px solid var(--line); border-radius: 16px 16px 0 0;
+      padding: 14px 14px 16px; transform: translateY(110%); transition: transform .2s ease; z-index: 4; }
+    .sheet.open { transform: none; }
+    .sheet h3 { margin: 0 0 10px; font-size: 15px; color: var(--muted); font-weight: 600; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+    .chip { padding: 9px 13px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); }
+    .chip.on { border-color: var(--accent); color: var(--accent); }
+    table.kv { width: 100%; border-collapse: collapse; font-size: 14px; }
+    table.kv td { padding: 5px 0; border-bottom: 1px solid var(--line); }
+    table.kv td:last-child { text-align: right; font-family: ui-monospace, Menlo, monospace; }
+    select, input[type=color] { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+      border-radius: 10px; padding: 8px; font: inherit; }
+    input[type=color] { width: 48px; height: 40px; padding: 2px; }
+    input[type=range] { width: 100%; accent-color: var(--accent); }
+    .hint { color: var(--muted); font-size: 12.5px; margin: 6px 0 0; }
+
+    /* Recent files list */
+    #recentList { list-style: none; margin: 0; padding: 0; }
+    #recentList li { display: flex; align-items: center; gap: 8px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+    #recentList li .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #recentList li .n small { display: block; color: var(--muted); }
+    #recentList li button { background: none; border: 0; color: var(--muted); font-size: 18px; padding: 4px 8px; }
+
+    /* Print sheet (only used by the Print Bridge build) */
+    input.txt { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+      border-radius: 10px; padding: 10px; font: inherit; }
+    input.txt.on { border-color: var(--accent); }
+    select.wide { width: 100%; }
+    .lbl { color: var(--muted); font-size: 13px; min-width: 52px; }
+    .big2 { flex: 1; padding: 12px; font-weight: 700; font-size: 16px; }
+    .chip.warn { border-color: var(--bad); color: var(--bad); }
+    #bar button { min-width: 0; }
+    .dims3 { flex-wrap: nowrap; }
+    .dims3 label { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+    optgroup { color: var(--muted); }
+    option { color: var(--text); }
+
+    /* Parts list */
+    #partsList { list-style: none; margin: 0; padding: 0; }
+    #partsList li { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+    #partsList .dot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+    #partsList .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #partsList .n small { display: block; color: var(--muted); }
+    #partsList input { width: 22px; height: 22px; accent-color: var(--accent); }
+    .hint b { color: var(--text); font-weight: 600; }
+
+    /* Empty-state message in the middle of the screen */
+    #empty { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 30px;
+      color: var(--muted); pointer-events: none; }
+    #empty b { color: var(--text); font-size: 18px; display: block; margin-bottom: 6px; }
+    #empty .big { pointer-events: auto; margin-top: 16px; padding: 13px 22px; border-radius: 12px; border: 0;
+      background: var(--accent); color: #111; font-weight: 700; font-size: 16px; }
+
+    /* Measurement label, positioned over the canvas */
+    #measureLabel { position: fixed; padding: 4px 8px; border-radius: 8px; background: rgba(0,0,0,.75);
+      font: 600 13px ui-monospace, Menlo, monospace; pointer-events: none; display: none; transform: translate(-50%, -130%); white-space: nowrap; }
+    #toast { position: fixed; left: 50%; bottom: calc(var(--safe-b) + 80px); transform: translateX(-50%);
+      background: #000c; color: #fff; padding: 8px 14px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 9; }
+    #toast.show { opacity: 1; }
+    /* progress card and dialog */
+    #busy, #dialog { position: fixed; inset: 0; display: none; place-items: center; background: #0009; z-index: 30; padding: 24px; }
+    #busy.show, #dialog.show { display: grid; }
+    #busy .card, #dialog .card { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px;
+      padding: 20px 22px; min-width: 240px; max-width: 360px; box-shadow: 0 10px 40px #0007; }
+    #busy .card { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; font-weight: 600; }
+    #busy .spin { width: 34px; height: 34px; border-radius: 50%; border: 4px solid var(--line); border-top-color: var(--accent);
+      animation: spin .9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #busy .bar { width: 100%; height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; display: none; }
+    #busy .bar.on { display: block; }
+    #busy .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+    #dialog p { color: var(--muted); font-size: 14px; margin: 8px 0 14px; }
+    #dialog .row { justify-content: flex-end; margin: 0; }
+
+    /* ---------- Tabs inside a sheet ---------- */
+    .tabs { display: flex; gap: 4px; margin: -4px 0 12px; background: var(--panel2); border-radius: 12px; padding: 4px; }
+    .tabs button { flex: 1; border: 0; background: none; padding: 8px 4px; border-radius: 9px; color: var(--muted); font-size: 14px; }
+    .tabs button.on { background: var(--panel); color: var(--accent); font-weight: 600; }
+    .pane { display: none; }
+    .pane.on { display: block; }
+
+    /* ---------- Dimensions badge is a button now ---------- */
+    #dims { cursor: pointer; z-index: 3; }
+    #dims::after { content: " ⓘ"; color: var(--muted); font-weight: 400; }
+
+    /* ---------- Chips for active modes, top right ---------- */
+    /* row of chips directly below the dimensions badge (top set by JS) */
+    #activeBar { position: fixed; left: 12px; right: 12px; top: calc(var(--safe-t) + 62px); display: flex; flex-wrap: wrap;
+      gap: 6px; z-index: 3; pointer-events: none; }
+    #activeBar button { pointer-events: auto; }
+    #activeBar button { border: 1px solid var(--accent); background: var(--glass); color: var(--text);
+      border-radius: 999px; padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
+    #activeBar button b { color: var(--accent); margin-left: 6px; }
+
+    /* ---------- Persistent mesh warning ---------- */
+    #meshBanner { position: fixed; left: 10px; right: 10px; bottom: calc(var(--safe-b) + 70px); display: none;
+      align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--warn-bg);
+      border: 1px solid var(--bad); font-size: 13px; z-index: 3; }
+    #meshBanner.show { display: flex; }
+    #meshBanner span { flex: 1; }
+    #meshBanner .chip { padding: 6px 10px; }
+
+    /* ---------- Start screen tiles ---------- */
+    #emptyRecent { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 22px; pointer-events: auto; }
+    #emptyRecent button { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 6px;
+      display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+    #emptyRecent img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
+    #emptyRecent span { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* ---------- Landscape: sheets on the right, model keeps full height ---------- */
+    @media (orientation: landscape) and (max-height: 600px) {
+      .sheet { left: auto; right: 0; top: calc(var(--safe-t) + 8px); width: min(400px, 46vw); max-height: none;
+        border-radius: 16px 0 0 16px; border-top: 0; border-left: 1px solid var(--line); transform: translateX(110%); }
+      .sheet.open { transform: none; }
+      #meshBanner { right: auto; width: min(520px, 50vw); }
+    }
+  </style>
+</head>
+<body>
+  <!-- Splash screen while the app starts -->
+  <div id="splash">
+    <img src="icons/icon-192.png" width="128" height="128" alt="" style="border-radius:28px">
+    <div class="name"><span class="appname">STL Viewer</span></div>
+    <div class="ver" id="splashVer"></div>
+  </div>
+  <div id="view"></div>
+
+  <div id="top">
+    <div id="fileName"><span class="appname">STL Viewer</span><small>Keine Datei geöffnet</small></div>
+    <button class="iconbtn" id="btnSettings" title="Einstellungen"><span class="ic" data-icon="settings"></span></button>
+    <button class="iconbtn" id="btnFit" title="Einpassen"><span class="ic" data-icon="fit"></span></button>
+  </div>
+  <!-- Dimensions badge; tap = model info -->
+  <div id="dims" title="Info"></div>
+  <!-- Chips for everything currently switched on (tap = off) -->
+  <div id="activeBar"></div>
+  <div id="measureLabel"></div>
+
+  <!-- Start screen: open button + recently opened files as tiles -->
+  <div id="empty">
+    <div>
+      <b>STL, 3MF, OBJ oder STEP öffnen</b>
+      Datei wählen, oder in einer anderen App<br>„Teilen“ → „<span class="appname">STL Viewer</span>“ antippen.<br>
+      Alles bleibt lokal.
+      <br><button class="big" id="btnOpenBig">Datei öffnen</button>
+      <div id="emptyRecent"></div>
+    </div>
+  </div>
+
+  <!-- Hidden file input; triggered by the open buttons -->
+  <input type="file" id="fileInput" accept=".stl,.3mf,.obj,.step,.stp,.iges,.igs,.brep,model/stl,model/3mf,application/sla,model/step,application/step" hidden>
+
+  <!-- Mesh warning that stays until repaired or dismissed -->
+  <div id="meshBanner">
+    <span id="meshBannerText"></span>
+    <button class="chip" id="bannerRepair">Reparieren</button>
+    <button class="chip" id="bannerClose" title="Ausblenden">✕</button>
+  </div>
+
+  <!-- ===== Sheet: file ===== -->
+  <div class="sheet" id="sheetFile">
+    <h3>Datei</h3>
+    <div class="row">
+      <button class="chip" id="btnOpen2">Datei öffnen …</button>
+      <button class="chip needsModel" id="btnSaveStl">Als STL speichern</button>
+      <button class="chip needsModel" id="btnShare">Teilen …</button>
+    </div>
+    <p class="hint">Gespeichert und geteilt wird das Modell so, wie es hier liegt – ausgerichtet, repariert, nur sichtbare Teile. Die Originaldatei bleibt unverändert.</p>
+    <h3 style="margin-top:14px">Zuletzt geöffnet</h3>
+    <ul id="recentList"></ul>
+    <div class="row" style="margin-top:12px"><button class="chip" id="btnClearRecent">Liste leeren</button></div>
+  </div>
+
+  <!-- ===== Sheet: view ===== -->
+  <div class="sheet" id="sheetView">
+    <h3>Kamera</h3>
+    <div class="row">
+      <button class="chip" data-view="iso">Iso</button>
+      <button class="chip" data-view="front">Vorne</button>
+      <button class="chip" data-view="right">Rechts</button>
+      <button class="chip" data-view="top">Oben</button>
+      <button class="chip" data-view="bottom">Unten</button>
+    </div>
+    <h3 style="margin-top:12px">Darstellung</h3>
+    <div class="row">
+      <button class="chip" id="tglWire">Drahtgitter</button>
+      <button class="chip" id="tglEdges">Kanten</button>
+      <button class="chip" id="tglBed">Druckbett</button>
+      <button class="chip" id="tglOrtho">Ortho</button>
+    </div>
+    <div id="partsBox" style="display:none">
+      <h3 style="margin-top:14px">Teile <button class="chip" id="partsAll" style="float:right;padding:4px 10px;font-size:13px">Alle zeigen</button></h3>
+      <ul id="partsList"></ul>
+      <p class="hint">Name antippen = nur dieses Teil zeigen.</p>
+    </div>
+  </div>
+
+  <!-- ===== Sheet: orientation ===== -->
+  <div class="sheet" id="sheetOrient">
+    <h3>Ausrichten</h3>
+    <div class="row"><b id="orientOver"></b></div>
+    <div class="row">
+      <span class="lbl">Überhang ab</span>
+      <button class="chip" data-over="45">45°</button>
+      <button class="chip" data-over="65">65°</button>
+      <b id="orientVal" style="margin-left:auto">45°</b>
+    </div>
+    <input type="range" id="orientRange" min="20" max="85" step="1" value="45">
+    <div class="row" style="margin-top:10px">
+      <button class="chip" id="btnBest">Beste Lage</button>
+      <button class="chip" id="btnLayFlat">Fläche aufs Bett</button>
+    </div>
+    <div class="row">
+      <span class="lbl">Drehen um</span>
+      <button class="chip" data-rstep="22.5">22,5°</button>
+      <button class="chip" data-rstep="45">45°</button>
+      <button class="chip" data-rstep="90">90°</button>
+      <input class="txt" id="rotFree" type="text" inputmode="decimal" placeholder="frei °" autocomplete="off" style="width:70px">
+    </div>
+    <div class="row">
+      <button class="chip" data-rot="x" data-dir="-1">X −</button><button class="chip" data-rot="x" data-dir="1">X +</button>
+      <button class="chip" data-rot="y" data-dir="-1">Y −</button><button class="chip" data-rot="y" data-dir="1">Y +</button>
+      <button class="chip" data-rot="z" data-dir="-1">Z −</button><button class="chip" data-rot="z" data-dir="1">Z +</button>
+    </div>
+    <div class="row">
+      <button class="chip" id="btnUndo">↶ Rückgängig</button>
+      <button class="chip" id="btnResetRot">Lage zurücksetzen</button>
+    </div>
+    <p class="hint">Gezählt werden Flächen, die flacher als der eingestellte Winkel (von der Senkrechten) nach unten zeigen –
+      dieselbe Grenze wie unter Prüfen → Überhang. Flächen auf dem Bett zählen nicht.
+      „Beste Lage“ sucht die Lage mit der kleinsten Überhangfläche. „Fläche aufs Bett“: Drahtgitter erscheint, dann die Fläche antippen.
+      Die Lage wird pro Datei gemerkt.</p>
+  </div>
+
+  <!-- ===== Sheet: checks, with tabs ===== -->
+  <div class="sheet" id="sheetCheck">
+    <div class="tabs" id="checkTabs">
+      <button data-tab="mesh">Mesh</button><button data-tab="over">Überhang</button>
+      <button data-tab="thin">Wände</button><button data-tab="cut">Schnitt</button>
+    </div>
+    <div class="pane" data-pane="mesh">
+      <div class="row"><button class="chip" id="tglErrors">Markieren</button><button class="chip" id="btnRepair">Reparieren</button></div>
+      <p class="hint"><b id="meshInfo"></b></p>
+      <p class="hint"><span style="color:#ff2d2d">■</span> Loch (offene Kante) ·
+        <span style="color:#ff3df5">■</span> non-manifold ·
+        <span style="color:#ffe11a">■</span> verdrehte Fläche ·
+        <span style="color:#22e5ff">●</span> Dreieck ohne Fläche</p>
+      <p class="hint">„Reparieren“ ändert nur das Modell hier – die Originaldatei bleibt. Ergebnis über Datei → „Als STL speichern“ sichern.</p>
+    </div>
+    <div class="pane" data-pane="over">
+      <div class="row">
+        <button class="chip" id="tglOver">Anzeigen</button>
+        <button class="chip" data-over="45">45°</button>
+        <button class="chip" data-over="65">65°</button>
+        <b id="overVal" style="margin-left:auto">45°</b>
+      </div>
+      <input type="range" id="overRange" min="20" max="85" step="1" value="45">
+      <p class="hint">Winkel von der Senkrechten. Gelb = knapp über der Grenze, Rot = fast waagerecht.
+        Flächen auf dem Bett zählen nicht. <b id="overInfo"></b></p>
+    </div>
+    <div class="pane" data-pane="thin">
+      <div class="row">
+        <button class="chip" id="tglThin">Anzeigen</button>
+        <button class="chip" data-thin="0.72">0,72</button>
+        <button class="chip" data-thin="1.35">1,35</button>
+        <b id="thinVal" style="margin-left:auto">0,72 mm</b>
+      </div>
+      <input type="range" id="thinRange" min="0.2" max="3" step="0.01" value="0.72">
+      <p class="hint">Blau = dünner als die Grenze (gemessen senkrecht zur Oberfläche). <b id="thinInfo"></b></p>
+    </div>
+    <div class="pane" data-pane="cut">
+      <div class="row">
+        <button class="chip" data-cutaxis="z">Z</button>
+        <button class="chip" data-cutaxis="x">X</button>
+        <button class="chip" data-cutaxis="y">Y</button>
+        <button class="chip" data-cutaxis="view">Ansicht</button>
+      </div>
+      <div class="row" style="justify-content:space-between"><span id="cutLbl">Position</span><b id="cutVal">–</b></div>
+      <input type="range" id="cutRange" min="0" max="1000" value="1000">
+      <div class="row" style="margin-top:10px">
+        <button class="chip" id="cutDown">− 0,2</button>
+        <button class="chip" id="cutUp">+ 0,2</button>
+        <button class="chip" id="cutReset">Schnitt aus</button>
+      </div>
+      <p class="hint">Z von oben, X von rechts, Y von vorne. „Ansicht“ schneidet quer zur aktuellen Blickrichtung –
+        danach kannst du das Modell frei drehen. Innenseiten erscheinen dunkelrot.</p>
+    </div>
+  </div>
+
+  <!-- ===== Sheet: info (opened by tapping the dimensions) ===== -->
+  <div class="sheet" id="sheetInfo">
+    <h3>Modell</h3>
+    <table class="kv" id="infoTable"></table>
+    <h3 style="margin-top:14px">Material (massiv gerechnet)</h3>
+    <div class="row">
+      <select id="matSel"></select>
+      <select id="diaSel"><option value="1.75">1,75 mm</option><option value="2.85">2,85 mm</option></select>
+    </div>
+    <table class="kv" id="matTable"></table>
+    <p class="hint">Gewicht/Länge gelten für 100 % Füllung – echte Drucke wiegen je nach Infill deutlich weniger.</p>
+    <h3 style="margin-top:14px">Drucker</h3>
+    <div class="row"><select id="printerSel" class="wide"></select></div>
+    <div class="row"><button class="chip" id="btnDelPrinter" style="display:none">Eigenen Drucker löschen</button></div>
+    <div id="customPrinter" style="display:none">
+      <h3 style="margin-top:6px">Eigener Drucker</h3>
+      <div class="row"><input class="txt" id="cpVendor" placeholder="Hersteller (z. B. Sovol)" autocomplete="off"></div>
+      <div class="row"><input class="txt" id="cpModel" placeholder="Modell (z. B. SV08)" autocomplete="off"></div>
+      <div class="row dims3">
+        <label>X (mm)<input class="txt" id="cpX" type="number" inputmode="decimal" min="1"></label>
+        <label>Y (mm)<input class="txt" id="cpY" type="number" inputmode="decimal" min="1"></label>
+        <label>Höhe Z (mm)<input class="txt" id="cpZ" type="number" inputmode="decimal" min="1"></label>
+      </div>
+      <div class="row"><button class="chip on" id="cpSave">Speichern</button><button class="chip" id="cpCancel">Abbrechen</button></div>
+      <p class="hint">X × Y = Druckbett (nutzbare Fläche), Z = maximale Druckhöhe.</p>
+    </div>
+  </div>
+
+  <!-- ===== Sheet: settings (⚙) ===== -->
+  <div class="sheet" id="sheetSettings">
+    <h3>Einstellungen</h3>
+    <div class="row"><span class="lbl">Sprache</span><select id="langSel">
+      <option value="auto">Automatisch</option><option value="de">Deutsch</option><option value="en">English</option>
+    </select></div>
+    <div class="row"><span class="lbl">Farbschema</span>
+      <button class="chip" data-themesel="system">System</button>
+      <button class="chip" data-themesel="dark">Dunkel</button>
+      <button class="chip" data-themesel="light">Hell</button>
+    </div>
+    <div class="row"><span class="lbl">Modellfarbe</span><input type="color" id="colorPick" value="#ff8a1f" title="Farbe"><button class="chip" id="colorOrange" title="Standardfarbe">Orange</button></div>
+    <p class="hint" id="appVersion" style="text-align:center; margin-top:14px;"></p>
+  </div>
+
+  <div id="bar">
+    <button id="bOpen"><span class="ic" data-icon="file"></span>Datei</button>
+    <button id="bView" disabled><span class="ic" data-icon="view"></span>Ansicht</button>
+    <button id="bOrient" disabled><span class="ic" data-icon="orient"></span>Ausrichten</button>
+    <button id="bCheck" disabled><span class="ic" data-icon="check"></span>Prüfen</button>
+    <button id="bMeasure" disabled><span class="ic" data-icon="measure"></span>Messen</button>
+  </div>
+
+  <div id="toast"></div>
+  <!-- Progress card for longer jobs (loading, repair, wall thickness, slicing …) -->
+  <div id="busy"><div class="card">
+    <div class="spin"></div>
+    <div id="busyText">Lade Modell …</div>
+    <div class="bar"><i id="busyBar"></i></div>
+  </div></div>
+
+  <!-- Question before an unsaved, changed model is replaced -->
+  <div id="dialog"><div class="card">
+    <b id="dlgTitle"></b>
+    <p id="dlgText"></p>
+    <div class="row" id="dlgButtons"></div>
+  </div></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

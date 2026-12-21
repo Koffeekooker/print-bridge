@@ -1,0 +1,77 @@
+# Stage 2: core functions, one setting group per case (generated 2026-12-20). Format as cases.txt. Parts: make_parts.py
+# Left out: stars (not an infill pattern in Orca 2.5.3), filament_flow_ratio and nozzle_temperature (Orca's CLI does not take filament keys from the process file, so the reference would not apply them; vary the filament profile instead).
+s2-inf-grid               | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_pattern=grid sparse_infill_density=20%
+s2-inf-line               | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_pattern=line sparse_infill_density=20%
+s2-inf-triangles          | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_pattern=triangles sparse_infill_density=20%
+s2-inf-cubic              | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_pattern=cubic sparse_infill_density=20%
+s2-inf-honeycomb          | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_pattern=honeycomb sparse_infill_density=20%
+s2-inf-concentric         | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_pattern=concentric sparse_infill_density=20%
+s2-inf-lightning          | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_pattern=lightning sparse_infill_density=20%
+s2-inf-3dhoneycomb        | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_pattern=3dhoneycomb sparse_infill_density=20%
+s2-inf-alignedrectilinear | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_pattern=alignedrectilinear sparse_infill_density=20%
+s2-inf-hilbertcurve       | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_pattern=hilbertcurve sparse_infill_density=20%
+s2-inf-archimedeanchords  | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_pattern=archimedeanchords sparse_infill_density=20%
+s2-inf-octagramspiral     | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_pattern=octagramspiral sparse_infill_density=20%
+s2-inf-supportcubic       | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_pattern=supportcubic sparse_infill_density=20%
+s2-inf-zig-zag            | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_pattern=zig-zag sparse_infill_density=20%
+s2-inf-tri-hexagon        | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_pattern=tri-hexagon sparse_infill_density=20%
+s2-dens-5                 | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_density=5%
+s2-dens-40                | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_density=40%
+s2-dens-100               | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm SPEED @CORE One 0.4      | sparse_infill_density=100%
+s2-wall-2                 | thinwall.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | wall_loops=2
+s2-wall-4                 | thinwall.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | wall_loops=4
+s2-wall-classic           | thinwall.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | wall_generator=classic
+s2-wall-thin              | thinwall.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | detect_thin_wall=1 wall_loops=1
+s2-layer-012              | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | layer_height=0.12
+s2-layer-028              | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | layer_height=0.28
+s2-first-03               | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | initial_layer_print_height=0.3
+s2-shell-6                | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | top_shell_layers=6 bottom_shell_layers=6
+s2-shell-thick            | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | top_shell_thickness=1.2 bottom_shell_thickness=1.2
+s2-sup-normal             | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | enable_support=1 support_type=normal(auto) support_style=grid
+s2-sup-snug               | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | enable_support=1 support_type=normal(auto) support_style=snug
+s2-sup-tree-slim          | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | enable_support=1 support_type=tree(auto) support_style=tree_slim
+s2-sup-tree-strong        | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | enable_support=1 support_type=tree(auto) support_style=tree_strong
+s2-sup-tree-hybrid        | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | enable_support=1 support_type=tree(auto) support_style=tree_hybrid
+s2-sup-organic            | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | enable_support=1 support_type=tree(auto) support_style=organic
+s2-sup-th30               | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | enable_support=1 support_threshold_angle=30
+s2-sup-th60               | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | enable_support=1 support_threshold_angle=60
+s2-sup-bp                 | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | enable_support=1 support_on_build_plate_only=1
+s2-sup-iface              | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | enable_support=1 support_type=normal(auto) support_interface_top_layers=3 support_interface_bottom_layers=2
+s2-sup-honey              | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | enable_support=1 support_type=normal(auto) support_base_pattern=honeycomb
+s2-sup-zdist              | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | enable_support=1 support_top_z_distance=0.1
+s2-raft                   | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | raft_layers=2
+s2-overhang-nosup         | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4
+s2-overhang-off           | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | detect_overhang_wall=0
+s2-overhang-fan           | overhang.stl   | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | overhang_fan_speed=100
+s2-bridge                 | bridge.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4
+s2-bridge-flow            | bridge.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | bridge_flow=0.8 bridge_speed=30
+s2-bridge-thick           | bridge.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | thick_bridges=1
+s2-brim-outer             | boxhex-box.stl | Prusa CORE One 0.4 nozzle | Generic PETG @Prusa CORE One | 0.20mm SPEED @CORE One 0.4      | brim_type=outer_only brim_width=8
+s2-brim-inner             | boxhex-box.stl | Prusa CORE One 0.4 nozzle | Generic PETG @Prusa CORE One | 0.20mm SPEED @CORE One 0.4      | brim_type=inner_only brim_width=8
+s2-brim-both              | boxhex-box.stl | Prusa CORE One 0.4 nozzle | Generic PETG @Prusa CORE One | 0.20mm SPEED @CORE One 0.4      | brim_type=outer_and_inner brim_width=8
+s2-brim-auto              | boxhex-box.stl | Prusa CORE One 0.4 nozzle | Generic PETG @Prusa CORE One | 0.20mm SPEED @CORE One 0.4      | brim_type=auto_brim
+s2-brim-skirt             | boxhex-box.stl | Prusa CORE One 0.4 nozzle | Generic PETG @Prusa CORE One | 0.20mm SPEED @CORE One 0.4      | brim_type=no_brim skirt_loops=3 skirt_distance=4
+s2-brim-skirt-h           | boxhex-box.stl | Prusa CORE One 0.4 nozzle | Generic PETG @Prusa CORE One | 0.20mm SPEED @CORE One 0.4      | brim_type=no_brim skirt_loops=2 skirt_height=2
+s2-seam-nearest           | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | seam_position=nearest
+s2-seam-aligned           | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | seam_position=aligned
+s2-retr-len               | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | retraction_length=1.2
+s2-retr-zhop              | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | z_hop=0.4
+s2-retr-nowipe            | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | wipe=0
+s2-retr-layer             | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | retract_when_changing_layer=0
+s2-fan-max                | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | fan_min_speed=100 fan_max_speed=100
+s2-fan-first              | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | close_fan_the_first_x_layers=5
+s2-speed-outer            | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | outer_wall_speed=40 inner_wall_speed=60
+s2-speed-infill           | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | sparse_infill_speed=200
+s2-speed-travel           | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | travel_speed=300
+s2-speed-first            | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | initial_layer_speed=15
+s2-accel                  | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | default_acceleration=3000 outer_wall_acceleration=1500
+s2-arc                    | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | enable_arc_fitting=1
+s2-elephant               | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | elefant_foot_compensation=0.3
+s2-xy-comp                | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | xy_contour_compensation=-0.1
+s2-linew                  | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | line_width=0.5 outer_wall_line_width=0.45
+s2-extra-wall             | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | alternate_extra_wall=1
+s2-only-one               | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | only_one_wall_top=1
+s2-reduce-cross           | benchy.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | reduce_crossing_wall=1
+s2-top-pattern            | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | top_surface_pattern=monotonicline bottom_surface_pattern=concentric
+s2-infill-dir             | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | infill_direction=45 sparse_infill_pattern=line
+s2-infill-overlap         | cube20.stl     | Prusa CORE One 0.4 nozzle | Generic PLA @Prusa CORE One  | 0.20mm STRUCTURAL @CORE One 0.4 | infill_wall_overlap=25%

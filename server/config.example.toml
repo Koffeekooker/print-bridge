@@ -1,0 +1,73 @@
+# =====================================================================
+#  Print Bridge – settings
+#  After changes, restart the service:
+#     launchctl kickstart -k gui/$(id -u)/local.print-bridge
+# =====================================================================
+
+[server]
+port  = 8443
+token = "CHANGE-ME"                      # set by install.sh automatically
+cert  = "certs/server.pem"               # created by install.sh with mkcert
+key   = "certs/server-key.pem"
+orca_app = "/Applications/OrcaSlicer.app"
+# Orca 2.5.3 ships its system profiles only packed (.opc) – then give the JSON profiles
+# of the same Orca tag (vendor folders + OrcaFilamentLibrary):
+# profile_dirs = ["~/Projekte/orca-2.5.3/resources/profiles"]
+# Only this web page may use the service:
+allowed_origins = ["https://koffeekooker.github.io"]
+
+# ---------------------------------------------------------------------
+#  Printers
+#  machine  = name of the printer profile exactly as in Orca
+#  upload   = "prusalink" (Prusa), "moonraker" (Klipper) or "none"
+#  host     = address of the printer in the home network
+#  password = PrusaLink (recommended, HTTP Digest): printer menu → Settings → Network → PrusaLink,
+#             the user name is always "maker" (set it differently only with username = "...");
+#             if the field is called "API key" on the printer, it is still the password
+#  api_key  = PrusaLink without Digest (older way, only if no password is set)
+#  Optional: bed_type = build plate as in Orca ("High Temp Plate" = smooth PEI,
+#            "Textured PEI Plate", "Cool Plate" …); without it as in the Orca window:
+#            default_bed_type of the printer profile, otherwise "High Temp Plate".
+#  Optional: default_process, default_filament,
+#            filaments = [...] (fixed list) or filament_filter = ["PETG", ...]
+# ---------------------------------------------------------------------
+
+[[printer]]
+id       = "u1"
+name     = "Snapmaker U1"
+machine  = "Snapmaker U1 (0.4 nozzle)"
+upload   = "moonraker"
+# host stays empty: the Klipper address is taken from your own U1 profile in
+# Orca. Otherwise enter it here, e.g. host = "192.168.178.50"
+default_filament = "Generic PETG @U1 0.4 nozzle"
+
+[[printer]]
+id       = "coreone"
+name     = "CORE One"
+# Variants in Orca, among others: "Prusa CORE One HF 0.4 nozzle",
+# "Prusa CORE One INDX 4T HF 0.4 nozzle"
+machine  = "Prusa CORE One 0.4 nozzle"
+upload   = "prusalink"
+host     = "192.168.178.XX"
+password = "PRUSALINK-PASSWORD"
+default_filament = "Generic PETG @Prusa CORE One"
+
+[[printer]]
+id       = "mini"
+name     = "Prusa MINI"
+# MINI with input-shaper firmware: "Prusa MINIIS 0.4 nozzle"
+machine  = "Prusa MINI 0.4 nozzle"
+upload   = "prusalink"
+host     = "192.168.178.XX"
+password = "PRUSALINK-PASSWORD"
+default_filament = "Generic PETG @Prusa"
+
+# Voron 0: enter it only when the Orca profile matches your printer.cfg
+# (check the start G-code / PRINT_START macro!)
+# [[printer]]
+# id       = "v0"
+# name     = "Voron 0"
+# machine  = "Voron 0.1 0.4 nozzle"
+# upload   = "moonraker"
+# host     = "192.168.178.XX"
+# filament_filter = ["Generic PETG", "Generic PLA", "Generic ASA", "Generic ABS"]
