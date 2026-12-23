@@ -600,7 +600,6 @@ def cube_stl(size: float = 20.0) -> bytes:
 
 
 async def self_test():
-    from fastapi.testclient import TestClient  # noqa: F401  (only to make sure deps are installed)
     print(f"Orca: {orca_binary()}  vorhanden: {Path(orca_binary()).exists()}")
     for p in PRINTER_INFO:
         print(f"\n== {p['name']}  ({p['machine']})")
@@ -615,7 +614,8 @@ async def self_test():
         try:
             r = await slice_model(model=FakeUpload, printer=p["id"], process=p["default_process"],
                                   filament=p["default_filament"], supports="profile", brim="profile",
-                                  infill="", walls="", name="Testwuerfel")
+                                  infill="", walls="", name="Testwuerfel",
+                                  sets="", thumbs=None)   # called directly: FastAPI fills in no defaults
             t = r["time_s"] or 0
             print(f"   OK: {r['file']}  {int(t // 60)} min  {r['weight_g']} g  ({r['slice_seconds']} s gerechnet)")
         except HTTPException as e:

@@ -244,7 +244,8 @@ def evaluate_condition(expr: str, config: dict) -> bool:
     code = "".join(py)
     env = {
         "_v": lambda k: _value(config.get(k)),
-        "_m": lambda a, r: isinstance(a, str) and re.search(r, a, re.S) is not None,
+        # some profiles (MK4S, CORE One L) store printer_notes as a list with one text
+        "_m": lambda a, r: any(isinstance(x, str) and re.search(r, x, re.S) for x in (a if isinstance(a, list) else [a])),
         "__builtins__": {},
     }
     try:

@@ -9,7 +9,7 @@ settings, with two buttons at the bottom:
   WebAssembly, folder [`slicer/`](slicer/README.md)), also offline. Printers: Prusa CORE One,
   CORE One L HF, MINI, MINI IS, MK3S/MK3S+, MK3.5, MK4 and MK4S, each with a 0.4 mm nozzle.
 - **Slice on the server:** the **Orca server** (a small service on your own Mac, folder
-  [`server/`](server/README.md)) slices with **OrcaSlicer** and the same settings; this also
+  [`server/`](server/README.md), [Anleitung auf Deutsch](server/README.de.md)) slices with **OrcaSlicer** and the same settings; this also
   covers printers that only the server knows (`config.toml`, e.g. the Snapmaker U1).
 
 Both ways end in the same result card: preview, download the G-code, send it to the printer

@@ -2,6 +2,8 @@
 
 The app calls this service **Orca server**. So far it runs on macOS only.
 
+[Deutsche Anleitung](README.de.md)
+
 The phone (the **Print Bridge** app) sends the model to the Mac. There OrcaSlicer slices it
 on the command line, and with one tap the G-code goes straight to the printer
 (PrusaLink or Moonraker). Everything stays in the home network; **no port** is opened on
@@ -9,14 +11,39 @@ the router. When away from home, switch WireGuard on first.
 
 ## Setup on the Mac (once)
 
+You need OrcaSlicer **2.5.3** in the Applications folder (opened once by hand) and
+[Homebrew](https://brew.sh).
+
 ```bash
+brew install git uv
 cd ~
 git clone https://github.com/Koffeekooker/print-bridge.git
-cd print-bridge/server
+# printer profiles: Orca 2.5.3 ships its own only packed (.opc), the server needs them as JSON (about 120 MB)
+git clone --depth 1 --branch v2.5.3 --filter=blob:none --sparse https://github.com/SoftFever/OrcaSlicer.git orca-2.5.3
+(cd orca-2.5.3 && git sparse-checkout set resources/profiles)
+cd ~/print-bridge/server
 ./install.sh
 ```
 
-Then open `config.toml` and enter the printers' addresses and PrusaLink credentials.
+Then edit `config.toml` (`open -e config.toml`):
+
+1. In `[server]`, remove the `#` before
+   `profile_dirs = ["~/orca-2.5.3/resources/profiles"]`. Without it no printer is found.
+2. Fill in one `[[printer]]` block per printer (address, PrusaLink password) and delete the examples you do not need.
+   `machine` must be spelled exactly as in Orca:
+
+| Printer | `machine` |
+|---|---|
+| Prusa CORE One / One+ | `Prusa CORE One 0.4 nozzle` |
+| Prusa CORE One L (HF) | `Prusa CORE One L HF 0.4 nozzle` |
+| Prusa MINI | `Prusa MINI 0.4 nozzle` |
+| Prusa MINI with input shaper | `Prusa MINIIS 0.4 nozzle` |
+| Prusa MK3S / MK3S+ | `Prusa MK3S 0.4 nozzle` |
+| Prusa MK3.5 | `Prusa MK3.5 0.4 nozzle` |
+| Prusa MK4 | `Prusa MK4 0.4 nozzle` |
+| Prusa MK4S | `Prusa MK4S 0.4 nozzle` |
+| Snapmaker U1 (server only) | `Snapmaker U1 (0.4 nozzle)` |
+
 Restart the service and test everything:
 
 ```bash
@@ -35,14 +62,19 @@ The test slices a 20 mm cube on every printer (nothing is uploaded).
    Install from device storage → **CA certificate** → choose the file.
 3. Close Chrome completely and open it again.
 
-The certificate is valid for your Mac only. Anyone who does not have it sees a warning –
-nothing more.
+To check, open the address in Chrome: a short text with `"ok":true` and no warning means it works.
+Only pass on this file; the private key `rootCA-key.pem` stays on the Mac.
+
+Give the Mac and the printers fixed addresses in the router. If the Mac's address changes, run
+`./install.sh` again (the certificate on the phone stays valid) and enter the new address in the app.
 
 ## In the app
 
 Open a model → **🖨️ Slice** → ⚙ Connection → enter the address `https://<IP of the Mac>:8443` and the
 token (shown by `install.sh` at the end). The first time, Chrome asks whether the site may access
 devices on the local network → **Allow**.
+
+## Technical details
 
 **Slice on the server:** `POST /api/slice` receives, besides printer, process and filament profile, the
 phone's settings as `sets` (JSON list of `key=value`, the same as for the Mini-Slicer,
@@ -60,10 +92,8 @@ the G-code header.
 **PrusaLink login:** `password` (user is always `maker`, HTTP Digest) as shown on the printer under
 Settings → Network → PrusaLink; `api_key` only for older firmware without a password.
 
-**Orca 2.5.3:** the bundled system profiles are now packed (`.opc`). Then enter, in `config.toml`
-under `[server]`, the JSON profiles of the same Orca tag, e.g.
-`profile_dirs = ["~/Projekte/orca-2.5.3/resources/profiles"]` (it must contain the vendor folders of all
-configured printers and `OrcaFilamentLibrary`).
+**Profiles:** `profile_dirs` must contain the vendor folders of all configured printers and
+`OrcaFilamentLibrary`, from the same Orca version as the installed app.
 
 ## Useful
 
@@ -72,7 +102,7 @@ configured printers and `OrcaFilamentLibrary`).
 | Log | `tail -50 /tmp/print-bridge.log` |
 | Restart | `launchctl kickstart -k gui/$(id -u)/local.print-bridge` |
 | Update | `cd ~/print-bridge && git pull && cd server && ./install.sh` |
-| Stop | `launchctl bootout gui/$(id -u)/local.print-bridge` |
+| Stop until the next login | `launchctl bootout gui/$(id -u)/local.print-bridge` |
 | Last Orca call | `~/Library/Caches/print-bridge/<job>/command.txt` and `orca.log` |
 
 Saved new profiles in Orca? Restart the service and they are there.
