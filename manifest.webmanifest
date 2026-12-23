@@ -1,7 +1,7 @@
 {
   "name": "Print Bridge",
   "short_name": "Print Bridge",
-  "description": "STL-Viewer mit Drucken: auf dem Mac mit OrcaSlicer slicen und an die eigenen Drucker senden.",
+  "description": "STL-Viewer mit Drucken: am Handy oder am Orca-Server slicen und an die eigenen Drucker senden.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

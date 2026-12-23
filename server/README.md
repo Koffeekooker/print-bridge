@@ -1,4 +1,6 @@
-# Print Bridge – a self-built “EasyPrint” on the Mac
+# Orca server – a self-built “EasyPrint” on the Mac
+
+The app calls this service **Orca server**. So far it runs on macOS only.
 
 The phone (the **Print Bridge** app) sends the model to the Mac. There OrcaSlicer slices it
 on the command line, and with one tap the G-code goes straight to the printer
@@ -42,7 +44,7 @@ Open a model → **🖨️ Slice** → ⚙ Connection → enter the address `htt
 token (shown by `install.sh` at the end). The first time, Chrome asks whether the site may access
 devices on the local network → **Allow**.
 
-**Slice on the Mac:** `POST /api/slice` receives, besides printer, process and filament profile, the
+**Slice on the server:** `POST /api/slice` receives, besides printer, process and filament profile, the
 phone's settings as `sets` (JSON list of `key=value`, the same as for the Mini-Slicer,
 e.g. `top_shell_layers=2`). With changes, the service writes a complete process or filament profile
 (parents and `include` templates resolved), because Orca 2.5.3 finds parent profiles only in its own

@@ -9,7 +9,7 @@ before committing. Uses Google Chrome without a window and the real app files of
 
 What is checked (each line OK / FEHLER, exit code = number of failures):
   service worker + cross-origin isolation, loading a model through the file dialog, the sheet
-  "Slicen" with "Hier slicen" and "Am Mac slicen", slicing on the phone (same moves as OrcaSlicer,
+  "Slicen" with "Hier slicen" and "Am Server slicen", slicing on the phone (same moves as OrcaSlicer,
   thumbnails, no request to the outside), preview, sending + printing via the Mac, the same
   settings sliced on the Mac (same moves), a printer only the Mac knows, slicing offline.
 
@@ -224,9 +224,9 @@ async def main():
             check(same and prn, 'CORE One L HF: gleiche Bewegungen wie OrcaSlicer 2.5.3',
                   f'{gfile.name}, Bewegungen gleich {same}, Druckerprofil {prn}')
             hint = await page.inner_text('#lsSendHint')
-            check('nicht in der Mac-Konfiguration' in hint and not await page.is_visible('#lsSend')
-                  and await page.is_disabled('#lsMac'), 'CORE One L HF ohne Mac-Eintrag: nur Herunterladen, Am Mac slicen gesperrt', hint)
-            # block 5: MINI is now one of the slicer's own printers (and in the Mac test config, so not "nur Mac")
+            check('nicht in der Server-Konfiguration' in hint and not await page.is_visible('#lsSend')
+                  and await page.is_disabled('#lsMac'), 'CORE One L HF ohne Mac-Eintrag: nur Herunterladen, Am Server slicen gesperrt', hint)
+            # block 5: MINI is now one of the slicer's own printers (and in the Mac test config, so not "nur Server")
             choices = await page.eval_on_selector_all('#lsPrn option', 'o => o.map(x => x.value)')
             await page.select_option('#lsPrn', 'mini')
             await page.wait_for_timeout(300)
@@ -243,7 +243,7 @@ async def main():
             mac_ok = not await page.is_disabled('#lsMac')
             check(same and prn and thumbs == ['16x16', '220x124', '200x240', '640x480'] and mac_ok
                   and len([c for c in choices if not c.startswith('mac:')]) == 8 and 'mac:mini' not in choices,
-                  'MINI: eigener Drucker, gleiche Bewegungen wie OrcaSlicer 2.5.3, Vorschaubilder des MINI, Am Mac slicen möglich',
+                  'MINI: eigener Drucker, gleiche Bewegungen wie OrcaSlicer 2.5.3, Vorschaubilder des MINI, Am Server slicen möglich',
                   f'{gfile.name}, Bewegungen gleich {same}, Druckerprofil {prn}, Bilder {thumbs}, Mac {mac_ok}, Liste {choices}')
             await page.select_option('#lsPrn', 'coreone')
             await page.click('#bPrint')                       # close the print sheet
@@ -375,8 +375,8 @@ async def main():
             await page.reload(); await page.wait_for_timeout(1500)
             await load_model(); await open_print()
             st_none, txt_none = await dot('#printSetup'), await page.inner_text('#printSetup .macStat')
-            check((st_ok, st_down, st_none) == ('ok', 'down', 'none') and 'nicht erreichbar' in txt_down and 'nicht konfiguriert' in txt_none,
-                  'Mac-Anzeige: grün verbunden, rot nicht erreichbar, grau nicht konfiguriert (mit Text)', f'{st_ok} / {st_down} "{txt_down}" / {st_none} "{txt_none}"')
+            check((st_ok, st_down, st_none) == ('ok', 'down', 'none') and 'nicht erreichbar' in txt_down and 'nicht eingerichtet' in txt_none,
+                  'Orca-Server-Anzeige: grün verbunden, rot nicht erreichbar, grau nicht eingerichtet (mit Text)', f'{st_ok} / {st_down} "{txt_down}" / {st_none} "{txt_none}"')
             await page.evaluate(f"localStorage.setItem('printbridge.slicer', JSON.stringify({{url: '{service_url}', token: 'apptest', last: {{}}, where: 'local'}}))")
             await page.reload(); await page.wait_for_timeout(1500)
             await load_model()

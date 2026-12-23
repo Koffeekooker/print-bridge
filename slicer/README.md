@@ -8,9 +8,11 @@ It belongs to the Print Bridge only (the STL Viewer with slicing) and is built i
 ## License and origin
 
 OrcaSlicer is licensed under the **GNU Affero General Public License 3.0**; the Mini-Slicer adopts it
-(`LICENSE.txt`). Everything under `orca/` comes from the Orca 2.5.3 source; the first commit
-“slicer: import OrcaSlicer 2.5.3 sources … unchanged” contains the files unmodified, and all later
-changes can be traced in the Git history.
+(`LICENSE.txt`). Everything under `orca/` comes from the Orca 2.5.3 source; files that are not needed were left out.
+Changed in December 2026 are only two files, each place marked with `MINISLICER`:
+`src/libslic3r/Format/STEP.hpp` (declarations only, no OpenCASCADE) and `src/libslic3r/GCode/Thumbnails.cpp`
+(no JPEG thumbnails). In `src/libslic3r/ExPolygon.cpp` only the line endings differ.
+To check: `diff -rq --strip-trailing-cr` against a checkout of tag `v2.5.3`.
 
 ## Layout
 
@@ -64,7 +66,7 @@ bash web/install-app.sh             # into the app: ../vendor/slicer/ and ../sw-
 
 Afterwards, in the stl-viewer repository, `./publish-print-bridge.sh ../print-bridge`, and here `bash web/app-test.sh`
 (app test: service worker, slicing like Orca, thumbnails, preview, sending, offline). The user interface (the sheet
-“Slicen” with “Hier slicen” and “Am Mac slicen”, preview, sending) lives there in `src/slice-local.js` and
+“Slicen” with “Hier slicen” and “Am Server slicen”, preview, sending) lives there in `src/slice-local.js` and
 `src/gcode-preview.js` and goes only into the Print Bridge build. `CMake -DMINISLICER_PROFILING=ON` keeps the
 function names (debugging, +4.5 MB).
 
