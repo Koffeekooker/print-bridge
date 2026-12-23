@@ -438,7 +438,7 @@ async def main():
             orange = await page.evaluate("document.getElementById('colorOrange') ? document.getElementById('colorPick').value : null")
             await page.evaluate("document.getElementById('colorPick').value = '#2255cc'; document.getElementById('colorPick').dispatchEvent(new Event('input'))")
             await page.click('#colorOrange')
-            after_orange = (await page.input_value('#colorPick'), await page.evaluate("JSON.parse(localStorage.getItem('stlviewer.settings')).color"))
+            after_orange = (await page.input_value('#colorPick'), await page.evaluate("JSON.parse(localStorage.getItem('printbridge.settings')).color"))
             check(orange == '#ff8a1f' and after_orange == ('#ff8a1f', '#ff8a1f'), 'Einstellungen: Standardfarbe Orange ist da und voreingestellt', f'{orange} {after_orange}')
             await page.click('#btnSettings')
             await open_print()

@@ -20,14 +20,20 @@ const SLICER_FILES = ['./vendor/slicer/minislicer-client.js', './vendor/slicer/s
                       './vendor/slicer/profiles.json'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.has(SLICER_CACHE).then(have => have ||
-    caches.open(SLICER_CACHE).then(c => c.addAll(SLICER_FILES))));
+  // Load what is missing for OUR folder. The cache alone proves nothing: a copy of the app in
+  // another folder uses the same name, then the slicer would not work offline here.
+  e.waitUntil((async () => {
+    const c = await caches.open(SLICER_CACHE);
+    const have = await Promise.all(SLICER_FILES.map(f => c.match(f)));
+    await c.addAll(SLICER_FILES.filter((f, i) => !have[i]));
+  })());
 });
 
 self.addEventListener('activate', e => {
+  // dropOwn: see sw.js (only files of our folder)
   e.waitUntil(caches.keys().then(keys => Promise.all(keys
     .filter(k => k.startsWith('printbridge.slicer-') && k !== SLICER_CACHE)
-    .map(k => caches.delete(k)))));
+    .map(k => dropOwn(k)))));
 });
 
 /** Same response with the headers for cross-origin isolation. */
