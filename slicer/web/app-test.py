@@ -528,6 +528,31 @@ async def main():
             await page.click('#lsPreview')
             await page.wait_for_selector('#gcPrev.show', timeout=20000)
             lay = await page.inner_text('#gcLayer')
+            # version 28: the figure shows through, colours of the heads or line types, only the layer or built up to it
+            pic = '''() => { const p = document.getElementById('gcPrev').preview, c = document.createElement('canvas'), s = document.getElementById('gcCanvas');
+                p.render(); c.width = s.width; c.height = s.height; const g = c.getContext('2d'); g.drawImage(s, 0, 0);
+                const d = g.getImageData(0, 0, c.width, c.height).data; let pink = 0, solid = 0, orange = 0, h = 0;
+                for (let i = 0; i < d.length; i += 4) { const [R, G, B] = [d[i], d[i+1], d[i+2]]; h = (h * 31 + R + G * 3 + B * 7) % 1000003;
+                  if (R - G > 60 && B - G > 20) { pink++; if (G < 45) solid++; } if (R > 200 && G > 100 && G < 160 && B < 60) orange++; }
+                return { pink, solid, orange, h } }'''
+            await page.evaluate("(() => { const r = document.getElementById('gcRange'); r.value = 140; r.dispatchEvent(new Event('input')); })()")
+            views, legends = {}, {}
+            for name, colour, build in (('Farbe', 1, 0), ('Farbe Aufbau', 1, 1), ('Linientyp', 0, 0)):
+                await page.click(f'[data-gccol="{colour}"]')
+                await page.click(f'[data-gcbuild="{build}"]')
+                await page.wait_for_timeout(400)
+                views[name], legends[name] = await page.evaluate(pic), await page.inner_text('#gcLegend')
+            await page.click('#gcLegend button')                      # switch the outer walls off
+            await page.wait_for_timeout(300)
+            off = await page.evaluate(pic)
+            box = await page.locator('#gcCanvas').bounding_box()
+            await page.mouse.move(box['x'] + 150, box['y'] + 150); await page.mouse.down()
+            await page.mouse.move(box['x'] + 230, box['y'] + 190, steps=4); await page.mouse.up()
+            await page.wait_for_timeout(300)
+            turned = await page.evaluate(pic)
+            check(views['Farbe']['pink'] > 500 and views['Farbe Aufbau']['solid'] > views['Farbe']['solid'] + 200 and views['Linientyp']['pink'] == 0
+                  and views['Linientyp']['orange'] > off['orange'] + 50 and turned['h'] != off['h'] and '2 Oben' in legends['Farbe'] and 'Außenwand' in legends['Linientyp'],
+                  'Vorschau in 3D: Farben der Köpfe, Linientyp, Aufbau, Ausblenden, Drehen', f'{views} {off} {turned} {legends}')
             await page.click('#gcClose')
             PrusaLink.u1['filament_type'][1] = 'PETG'
             await page.click('#lsSend')
@@ -542,7 +567,7 @@ async def main():
             for _ in range(80):
                 if len(PrusaLink.uploads) > before: break
                 await asyncio.sleep(0.25)
-            check(wrong == ('close', True) and before == 0 and len(PrusaLink.uploads) == 1 and PrusaLink.uploads[0]['print'] and 'Schicht 1 /' in lay,
+            check(wrong == ('close', True) and before == 0 and len(PrusaLink.uploads) == 1 and PrusaLink.uploads[0]['print'] and '/ 150' in lay,
                   'Snapmaker U1: Vorschau, falsches Material sperrt den Druck, sonst Druck nach Rückfrage', f'{wrong} {PrusaLink.uploads} {lay}')
             await page.click('#lsAgain')
             await page.click('[data-lstower="off"]')
@@ -591,7 +616,9 @@ async def main():
             await page.click('#lsPreview')
             await page.wait_for_selector('#gcPrev.show', timeout=30000)
             await page.wait_for_timeout(300)
-            px = await page.evaluate("""() => { const c = document.getElementById('gcCanvas'), g = c.getContext('2d');
+            px = await page.evaluate("""() => { const p = document.getElementById('gcPrev').preview, G = p.gl, c = document.createElement('canvas'), src = document.getElementById('gcCanvas');
+                G.controls.target.set(125, 110, 0); G.camera.position.set(125, -420, 480); G.camera.near = 1; G.camera.far = 5000; G.camera.updateProjectionMatrix(); G.controls.update();
+                p.render(); c.width = src.width; c.height = src.height; const g = c.getContext('2d'); g.drawImage(src, 0, 0);
                 const d = g.getImageData(0, 0, c.width, c.height).data, n = {r: 0, g: 0, b: 0};
                 for (let i = 0; i < d.length; i += 4) { const R = d[i], G = d[i+1], B = d[i+2], A = d[i+3]; if (A < 200) continue;
                   if (Math.abs(R-229)<12 && Math.abs(G-57)<12 && Math.abs(B-53)<12) n.r++;
