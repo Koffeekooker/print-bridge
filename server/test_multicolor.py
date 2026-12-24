@@ -1,0 +1,199 @@
+"""Tests multi-head slicing with the real Orca: heads, painted parts, rotation, prime tower, print check.
+usage: .venv/bin/python test_multicolor.py --config config.toml      every line must say OK
+Builds its own small 3MF (two colours), so it needs no other files. Contacts no printer."""
+import argparse, asyncio, io, json, re, sys, tempfile, zipfile
+from pathlib import Path
+
+import multicolor as M
+import printers
+import slicer_server as S
+
+bad = 0
+
+
+def ck(ok, text, extra=""):
+    global bad
+    bad += not ok
+    print("OK    " if ok else "FEHLER", text, extra if not ok else "", flush=True)
+
+
+def box(x0, y0, z0, x1, y1, z1, paint=None):
+    v = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+    f = [(0, 2, 3), (0, 3, 1), (4, 5, 7), (4, 7, 6), (0, 1, 5), (0, 5, 4), (2, 6, 7), (2, 7, 3), (0, 4, 6), (0, 6, 2), (1, 3, 7), (1, 7, 5)]
+    return ("<mesh><vertices>" + "".join('<vertex x="%g" y="%g" z="%g"/>' % p for p in v) + "</vertices><triangles>"
+            + "".join('<triangle v1="%d" v2="%d" v3="%d"%s/>' % (*t, f' paint_color="{paint}"' if paint and i in (10, 11) else "")
+                      for i, t in enumerate(f)) + "</triangles></mesh>")
+
+
+def make_3mf(path, items=((135, 135),), paint=None, extra="", plates=1):
+    """tower of two boxes, 20 x 10 mm and 15 + 15 mm high: colour 1 below, colour 2 above; walls 2 and supports set at the object"""
+    model = ('<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
+             'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Application">OrcaSlicer-2.5.3</metadata>'
+             '<metadata name="BambuStudio:3mfVersion">1</metadata><resources>'
+             f'<object id="1" type="model">{box(-10, -5, 0, 10, 5, 15)}</object><object id="2" type="model">{box(-10, -5, 15, 10, 5, 30, paint)}</object>'
+             '<object id="3" type="model"><components><component objectid="1"/><component objectid="2"/></components></object></resources><build>'
+             + "".join(f'<item objectid="3" transform="1 0 0 0 1 0 0 0 1 {x} {y} 0" printable="1"/>' for x, y in items) + "</build></model>")
+    cfg = ('<?xml version="1.0" encoding="UTF-8"?><config><object id="3"><metadata key="name" value="Test"/><metadata key="extruder" value="1"/>'
+           f'<metadata key="wall_loops" value="2"/><metadata key="enable_support" value="1"/>{extra}'
+           '<part id="1" subtype="normal_part"><metadata key="name" value="Unten"/><metadata key="extruder" value="1"/></part>'
+           '<part id="2" subtype="normal_part"><metadata key="name" value="Oben"/><metadata key="extruder" value="2"/></part></object>'
+           + "".join(f'<plate><metadata key="plater_id" value="{i + 1}"/></plate>' for i in range(plates)) + "</config>")
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                   '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>')
+        z.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   '<Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')
+        z.writestr("3D/3dmodel.model", model)
+        z.writestr("Metadata/model_settings.config", cfg)
+        z.writestr("Metadata/project_settings.config", '{"wall_loops": "7", "printer_settings_id": "Fremder Drucker"}')
+
+
+class Up:
+    def __init__(self, data): self.file = io.BytesIO(data)
+
+
+SETS = ["wall_loops=3", "brim_type=no_brim", "enable_support=0", "sparse_infill_density=15%"]
+
+
+async def cut(data, name, info, multi, sets=SETS):
+    """-> (result, G-code text)"""
+    r = await S.slice_model(model=Up(data), printer="", process=info["default_process"], filament=info["default_filament"], supports="profile",
+                            brim="profile", infill="", walls="", name=name, sets=json.dumps(sets), thumbs=None, thumb_sizes="",
+                            machine=info["machine"], multi=json.dumps(multi))
+    return r, S.job_file(r["job"])[0].read_text(errors="replace")
+
+
+def tools_by_z(g):
+    """layer height -> tools that extrude part lines there; plus size of the part"""
+    g = g.split("; CONFIG_BLOCK_START")[0]
+    out, z, tool, kind, box, x, y = {}, 0.0, None, "", [1e9, 1e9, -1e9, -1e9], 0.0, 0.0
+    for l in g.splitlines():
+        if l.startswith(";Z:"): z = float(l[3:])
+        elif l.startswith(";TYPE:"): kind = l[6:]
+        elif re.match(r"T\d+\b", l): tool = int(re.match(r"T(\d+)", l)[1]) + 1
+        elif l.startswith(("G1 ", "G2 ", "G3 ")) and z:
+            w = {p[0]: p[1:] for p in l.split(";")[0].split()[1:]}
+            try:
+                x, y = float(w.get("X", x)), float(w.get("Y", y))
+                if float(w.get("E", 0)) > 0 and ("X" in w or "Y" in w) and kind not in ("Prime tower", "Custom", "Skirt", "Brim"):
+                    out.setdefault(z, set()).add(tool)
+                    if "wall" in kind.lower(): box = [min(box[0], x), min(box[1], y), max(box[2], x), max(box[3], y)]
+            except ValueError: pass
+    return out, box
+
+
+async def main():
+    ap = argparse.ArgumentParser(); ap.add_argument("--config", default=str(S.HERE / "config.toml")); a = ap.parse_args()
+    S.CFG = S.load_config(Path(a.config)); S.PROFILES = S.build_profile_index()
+    tmp = Path(tempfile.mkdtemp(prefix="pb-multi-")); S.CFG["server"]["jobs_dir"] = str(tmp / "jobs")
+    S.PRINTER_INFO, S.MULTI_INFO = S.build_printer_info(), S.build_multi_info()
+    info = {i["machine"]: i for i in S.MULTI_INFO}
+    u1, i4, i8 = (next(i for m, i in info.items() if k in m) for k in ("Snapmaker U1", "INDX 4T", "INDX 8T"))
+    ck([i["heads"] for i in (u1, i4, i8)] == [4, 4, 8] and u1["tower"] and not i4["tower"], "Drucker mit mehreren Köpfen: 4 / 4 / 8, Turm nur beim U1 an")
+
+    # paint code
+    r = M.recode_paint
+    same = lambda n: n
+    ok = all(r(s, same) == s for s in ("4", "8", "0C", "2C", "EC", "0FC", "4803", "0C481"))
+    ck(ok and r("4", lambda n: 3) == "0C" and r("0FC", lambda n: 1) == "4", "Bemalung umschreiben")
+
+    pla, petg = (next(f for f in u1["filaments"] if f.startswith(f"Generic {k} @")) for k in ("PLA", "PETG"))
+    H = lambda f, c: {"filament": f, "color": c}
+    f = tmp / "t.3mf"
+    make_3mf(f); two = f.read_bytes()
+    heads = [H(pla, "#000000"), H(pla, "#D81B60"), H(pla, "#FFFFFF"), None]
+    res, g = await cut(two, "Test.3mf", u1, {"heads": heads, "map": {"1": 3, "2": 2}, "tower": True})
+    t, b = tools_by_z(g)
+    low, high = set().union(*(v for z, v in t.items() if z < 14)), set().union(*(v for z, v in t.items() if z > 16))
+    ck(low == {3} and high == {2}, "U1: Farben auf den gewählten Köpfen (1 → 3, 2 → 2)", f"{low} {high}")
+    ck([h["head"] for h in res["heads"]] == [2, 3] and [h["head"] for h in S.gcode_heads(S.job_file(res["job"])[0])] == [2, 3], "benutzte Köpfe im Ergebnis und aus dem G-Code", res)
+    ck("; wall_loops = 3" in g and "; enable_support = 0" in g and "; printer_settings_id = Snapmaker U1 (0.4 nozzle)" in g and ";TYPE:Support" not in g,
+       "Menü schlägt die Einstellungen der Datei (Wände, Stützen, Drucker)")
+    heads4 = heads[:3] + [H(petg, "#00AA00")]
+
+    def recolour(p, colour):       # paint the upper box with colour 1
+        make_3mf(p, paint=colour); return p.read_bytes()
+    res, g = await cut(recolour(f, "4"), "Bemalt.3mf", u1, {"heads": heads, "map": {"1": 3, "2": 2}, "tower": True})
+    t, _ = tools_by_z(g)
+    high = set().union(*(v for z, v in t.items() if z > 16))
+    ck(high == {2, 3} and res["tower_g"] > 0 and ";TYPE:Prime tower" in g, "bemalte 3MF: Bemalung folgt dem gewählten Kopf, mit Turm", f"{high} {res['tower_g']}")
+    res, g = await cut(recolour(f, "4"), "Bemalt.3mf", u1, {"heads": heads, "map": {"1": 3, "2": 2}, "tower": False})
+    ck(res["tower_g"] == 0 and ";TYPE:Prime tower" not in g, "Reinigungsturm aus", res["tower_g"])
+    white = [H(pla, "#FFFFFF")] * 4
+    res, g = await cut(recolour(f, "4"), "Bemalt.3mf", u1, {"heads": white, "map": {"1": 3, "2": 2}, "tower": True})
+    ck(res["tower_g"] > 0, "Turm auch bei gleichem Filament und gleicher Farbe")
+
+    # rotation: 90° about X lays the 30 mm tower down
+    q = [2 ** -0.5, 0, 0, 2 ** -0.5]
+    res, g = await cut(two, "Test.3mf", u1, {"heads": heads, "map": {"1": 1, "2": 2}, "tower": True, "rotation": q})
+    t, b = tools_by_z(g)
+    y2 = [float(m[1]) for m in re.finditer(r"^G1 X\S+ Y(\S+) E", "".join(re.findall(r"^T1$.*?(?=^T\d+$)", g, re.M | re.S)), re.M)]
+    ck(y2 and sum(y2) / len(y2) < (b[1] + b[3]) / 2, "Drehung aus der App: richtige Richtung (oben liegt danach vorn)", f"{len(y2)} {b}")
+    ck(abs(max(t) - 10) < 0.3 and abs(b[3] - b[1] - 30) < 1 and min(t) <= 0.3, "Drehung aus der App: liegt auf dem Bett, 30 mm lang, 10 mm hoch", f"{max(t)} {b}")
+
+    # several copies: layout of the file stays
+    make_3mf(f, items=((60, 60), (200, 60))); pair = f.read_bytes()
+    res, g = await cut(pair, "Paar.3mf", u1, {"heads": heads, "map": {"1": 1, "2": 2}, "tower": True})
+    _, b = tools_by_z(g)
+    ck(abs(b[0] - 50) < 1 and abs(b[2] - 210) < 1 and res["rearranged"] is False, "zwei Exemplare: Anordnung der Datei bleibt", b)
+    make_3mf(f, items=((60, 60), (400, 60)))
+    res, g = await cut(f.read_bytes(), "Paar.3mf", i4, {"heads": [H(i4["default_filament"], c) for c in ("#000000", "#C62828", "#FFFFFF", "#00FF00")], "map": {"1": 1, "2": 2}, "tower": False})
+    _, b = tools_by_z(g)
+    ck(b[0] >= 0 and b[2] <= 248 and b[3] <= 205, "passt nicht aufs Bett: neu angeordnet", b)
+
+    make_3mf(f, items=((60, 60), (30, 225)), paint="4")      # the second one stands where the U1's tower goes
+    res, g = await cut(f.read_bytes(), "Paar.3mf", u1, {"heads": heads, "map": {"1": 1, "2": 2}, "tower": True})
+    ck(res["rearranged"] and res["tower_g"] > 0, "Turm und Modell am selben Platz: neu angeordnet", res)
+
+    # supports on a head of their own, a rotated tower gives overhangs
+    q = [0.5, 0, 0, 0.75 ** 0.5]
+    res, g = await cut(two, "Test.3mf", u1, {"heads": heads4, "map": {"1": 1, "2": 2}, "tower": True, "rotation": q, "support_head": 4},
+                       ["wall_loops=3", "enable_support=1", "support_type=tree(auto)", "support_style=organic", "support_threshold_angle=45", "support_on_build_plate_only=1"])
+    ck([h["head"] for h in res["heads"]] == [1, 2, 4] and ";TYPE:Support" in g, "Stützen mit eigenem Kopf (PETG auf Kopf 4)", res["heads"])
+
+    # one colour (STL) on a chosen head
+    res, g = await cut(S.cube_stl(), "Wuerfel.stl", u1, {"heads": heads, "head": 3, "tower": True})
+    ck([h["head"] for h in res["heads"]] == [3] and res["tower_g"] == 0, "STL auf Kopf 3", res["heads"])
+
+    for i, n in ((i4, 4), (i8, 8)):
+        hs = [H(i["default_filament"], "#%02X0000" % (k * 20)) for k in range(n)]
+        for tower in (False, True):
+            res, g = await cut(recolour(f, "4"), "Test.3mf", i, {"heads": hs, "map": {"1": n, "2": 2}, "tower": tower})
+            ck([h["head"] for h in res["heads"]] == [2, n] and (res["tower_g"] > 0) == tower and f"; printer_settings_id = {i['machine']}" in g,
+               f"{i['name']}: Köpfe 2 und {n}, Turm {'an' if tower else 'aus'}", f"{res['heads']} {res['tower_g']}")
+
+    # refusals
+    async def refused(data, multi, word):
+        try:
+            await cut(data, "Test.3mf", u1, multi)
+        except S.HTTPException as e:
+            return word in str(e.detail) or str(e.detail)
+        return "nicht abgelehnt"
+    a = await refused(two, {"heads": heads, "map": {"1": 1, "2": 4}}, "Kopf 4 ist leer")
+    c = await refused(two, {"heads": heads, "map": {"1": 1}}, "Farbe 2")
+    make_3mf(f, plates=2)
+    d = await refused(f.read_bytes(), {"heads": heads, "map": {"1": 1, "2": 2}}, "mehrere Platten")
+    e = await refused(b"kein zip", {"heads": heads, "map": {"1": 1}}, "nicht gelesen")
+    ck(a is c is d is e is True, "abgelehnt: leerer Kopf, Farbe ohne Kopf, mehrere Platten, kaputte Datei", f"{a} | {c} | {d} | {e}")
+
+    # what the U1 reports, and the check before printing
+    cfg = {"filament_vendor": ["Generic", "Snapmaker", "Generic", "NONE"], "filament_type": ["PLA", "PLA", "PETG", "NONE"], "filament_sub_type": ["", "Matte", "", "NONE"],
+           "filament_color_rgba": ["000000FF", "D81B60FF", "FFFFFFFF", "FFFFFFFF"], "filament_exist": [True, True, True, False], "extruder_map_table": [0, 1, 2, 3, 0, 0]}
+    hs = printers.klipper_heads(cfg)
+    names = [S.filament_for(u1, h) for h in hs[:3]]
+    ck(names == [pla, "Snapmaker PLA Matte @U1", petg] and hs[1]["color"] == "#D81B60" and not hs[3]["loaded"], "Meldung des U1 → Filamentprofile", names)
+
+    def why(used, c=cfg):
+        try: printers.check_heads(printers.klipper_heads(c), used)
+        except printers.PrinterError as e: return str(e)
+        return ""
+    P = lambda n, k="PLA": [{"head": n, "type": k}]
+    ck(why(P(1) + P(2)) == "" and "leer" in why(P(4)) and "geladen ist PETG" in why(P(3)) and "umgelegt" in why(P(1), {**cfg, "extruder_map_table": [1, 0, 2, 3]})
+       and printers.klipper_heads(None) is None, "Prüfung vor dem Druck: leer, falsches Material, umgelegter Kopf")
+    print("Fehler:", bad)
+    sys.exit(bad)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -127,6 +127,40 @@ def klipper_status(s: dict, estimated: float | None) -> dict:
     return out
 
 
+def klipper_heads(cfg: dict | None) -> list[dict] | None:
+    """What is loaded on the heads of a Snapmaker U1 (Klipper object print_task_config), by tool number of
+    the G-code. "mapped": the printer would use another head for this tool (extruder_map_table)."""
+    if not isinstance(cfg, dict) or not isinstance(cfg.get("filament_exist"), list):
+        return None
+
+    def at(key, i, default=""):
+        v = cfg.get(key)
+        return v[i] if isinstance(v, list) and i < len(v) else default
+    out = []
+    for i, there in enumerate(cfg["filament_exist"]):
+        kind = str(at("filament_type", i))
+        clean = lambda v: "" if str(v).upper() == "NONE" else str(v)
+        h = {"loaded": bool(there) and bool(clean(kind)), "mapped": at("extruder_map_table", i, i) != i}
+        if h["loaded"]:
+            h.update(type=kind, vendor=clean(at("filament_vendor", i)), sub=clean(at("filament_sub_type", i)),
+                     color="#" + str(at("filament_color_rgba", i, "FFFFFF"))[:6].upper())
+        out.append(h)
+    return out
+
+
+def check_heads(reported: list[dict] | None, used: list[dict]):
+    """Raises PrinterError if the G-code would print with an empty head or the wrong material."""
+    for u in used if reported else []:
+        n = u["head"]
+        h = reported[n - 1] if n <= len(reported) else {"loaded": False}
+        if not h["loaded"]:
+            raise PrinterError(f"Kopf {n} ist leer")
+        if h.get("mapped"):
+            raise PrinterError(f"Am Drucker ist Kopf {n} auf einen anderen Kopf umgelegt. Bitte die Zuordnung am Drucker zurücksetzen")
+        if u["type"] and h["type"].upper() != u["type"].upper():
+            raise PrinterError(f"Kopf {n}: gesliced für {u['type']}, geladen ist {h['type']}")
+
+
 async def status(c: dict) -> dict:
     """Never raises: an unreachable printer is an answer, too."""
     try:
@@ -144,7 +178,7 @@ async def status(c: dict) -> dict:
             if c.get("type") == "moonraker":
                 h = _klipper_headers(c)
                 r = await x.get(base + "/printer/objects/query?print_stats&display_status&virtual_sdcard"
-                                       "&webhooks&extruder&heater_bed", headers=h)
+                                       "&webhooks&extruder&heater_bed&print_task_config", headers=h)
                 if r.status_code == 503:
                     return {"state": "error", "message": "Klipper läuft nicht"}
                 _check(r)
@@ -153,7 +187,8 @@ async def status(c: dict) -> dict:
                 if ps.get("state") in ("printing", "paused") and ps.get("filename"):
                     m = await x.get(base + "/server/files/metadata?filename=" + quote(ps["filename"]), headers=h)
                     est = m.json()["result"].get("estimated_time") if m.status_code == 200 else None
-                return klipper_status(s, est)
+                heads = klipper_heads(s.get("print_task_config"))
+                return {**klipper_status(s, est), **({"heads": heads} if heads else {})}
         return {"state": "none"}
     except PrinterError as e:
         return {"state": "offline", "message": str(e)}
@@ -167,8 +202,9 @@ async def status(c: dict) -> dict:
 MACRO = re.compile(rb"^(PRINT_START|START_PRINT)\b", re.M)
 
 
-async def send(c: dict, path: Path, start: bool):
-    """Uploads the G-code; start=True prints it at once. Raises PrinterError."""
+async def send(c: dict, path: Path, start: bool, used: list[dict] | None = None):
+    """Uploads the G-code; start=True prints it at once. used: heads the G-code needs (gcode_heads).
+    Raises PrinterError."""
     base = await asyncio.to_thread(check_host, c.get("host"))
     if start:
         now = await status(c)
@@ -177,6 +213,7 @@ async def send(c: dict, path: Path, start: bool):
         if now["state"] in ("printing", "paused", "busy", "error"):
             raise PrinterError({"printing": "Der Drucker druckt gerade", "paused": "Der Druck ist pausiert",
                                 "busy": "Der Drucker ist beschäftigt"}.get(now["state"]) or now.get("message", "Fehler am Drucker"))
+        check_heads(now.get("heads"), used or [])
     data = await asyncio.to_thread(path.read_bytes)
     async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=8)) as x:
         try:

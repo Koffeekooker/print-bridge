@@ -66,7 +66,7 @@ open -e config.toml
    ```
 
 2. **Die Beispiele mit `[[printer]]` löschen.** Deine Drucker trägst du später in der App ein (Schritt 6).
-   Einen Block `[[printer]]` brauchst du nur für Drucker, die das Handy nicht selbst slicen kann, z. B. den
+   Einen Block `[[printer]]` brauchst du nur für Drucker, die die App nicht kennt. Er sieht so aus, hier für den
    Snapmaker U1:
 
    ```toml
@@ -99,6 +99,7 @@ Namen für `machine`, die auch die App kennt:
 | Prusa MK4 | `Prusa MK4 0.4 nozzle` |
 | Voron 0 | `Voron 0.1 0.4 nozzle` |
 | Snapmaker U1 (nur am Server) | `Snapmaker U1 (0.4 nozzle)` |
+| Prusa CORE One INDX, 4 oder 8 Köpfe (nur am Server) | `Prusa CORE One INDX 4T HF 0.4 nozzle`, `Prusa CORE One INDX 8T HF 0.4 nozzle` |
 
 Speichern, dann den Server neu starten und testen:
 

@@ -30,7 +30,7 @@ Then edit `config.toml` (`open -e config.toml`):
 1. In `[server]`, remove the `#` before
    `profile_dirs = ["~/orca-2.5.3/resources/profiles"]`. Without it no printer is found.
 2. Printers are easiest to set up **in the app** (see below). A `[[printer]]` block is only needed for a printer the
-   phone cannot slice for (e.g. the Snapmaker U1) or for a list of your own profiles. Delete the examples you do not need.
+   phone cannot slice for (the ones with several heads, U1 and CORE One INDX, are offered without a block) or for a list of your own profiles. Delete the examples you do not need.
    `machine` must be spelled exactly as in Orca:
 
 | Printer | `machine` |
@@ -43,6 +43,7 @@ Then edit `config.toml` (`open -e config.toml`):
 | Prusa MK4 | `Prusa MK4 0.4 nozzle` |
 | Voron 0 | `Voron 0.1 0.4 nozzle` |
 | Snapmaker U1 (server only) | `Snapmaker U1 (0.4 nozzle)` |
+| Prusa CORE One INDX, 4 or 8 tools (server only) | `Prusa CORE One INDX 4T HF 0.4 nozzle`, `Prusa CORE One INDX 8T HF 0.4 nozzle` |
 
 Restart the service and test everything:
 
@@ -95,6 +96,13 @@ e.g. `top_shell_layers=2`). With changes, the service writes a complete process 
 thumbnails for the printer display; the app renders them (sizes from `/api/info`, `thumbnails` per printer)
 and sends them along as `thumbs`; `thumbnails.py` encodes them like Orca (QOI/PNG) and inserts them behind
 the G-code header.
+
+**Several heads** (`multicolor.py`): for the Snapmaker U1 and the CORE One INDX the app sends the original 3MF and, in `multi`,
+the filament profile and colour of each head, the head for each colour of the file, the rotation, the prime tower on/off and the head
+for supports (`parse_multi`). The server changes a copy of the 3MF: head numbers (also of painted triangles), rotation, and it
+removes settings the app sends itself, because settings stored at an object win over the profile. Several copies keep their
+layout if it fits. The U1 reports what is loaded (`print_task_config`, in `/api/status` as `heads`); before a print starts the
+server compares that with the G-code and refuses empty heads or another material. Test with the real Orca: `python test_multicolor.py`.
 
 **Slice here** (Mini-Slicer on the phone): to send, the app posts the finished G-code to
 `POST /api/gcode`; the service checks that it was sliced for this printer's profile

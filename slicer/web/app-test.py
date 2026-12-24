@@ -57,7 +57,31 @@ class PrusaLink(http.server.BaseHTTPRequestHandler):
     received = []
     status = {'printer': {'state': 'IDLE'}}
 
+    # the same stand-in is a Snapmaker U1 for Moonraker's paths: what is on its four heads
+    u1 = {'filament_vendor': ['Generic'] * 3 + ['NONE'], 'filament_type': ['PLA'] * 3 + ['NONE'], 'filament_sub_type': [''] * 3 + ['NONE'],
+          'filament_color_rgba': ['000000FF', 'D81B60FF', 'FFFFFFFF', 'FFFFFFFF'], 'filament_exist': [True, True, True, False],
+          'extruder_map_table': [0, 1, 2, 3]}
+    uploads = []
+
+    def reply(self, obj):
+        data = json.dumps(obj).encode()
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        data = self.rfile.read(int(self.headers['Content-Length']))
+        PrusaLink.uploads.append({'bytes': len(data), 'print': b'name="print"\r\n\r\ntrue' in data})
+        self.reply({'result': {}})
+
     def do_GET(self):
+        if self.path.startswith('/printer/objects/query'):
+            self.reply({'result': {'status': {'print_stats': {'state': 'standby'}, 'webhooks': {'state': 'ready'}, 'print_task_config': PrusaLink.u1}}})
+            return
+        if self.path == '/printer/objects/list':
+            self.reply({'result': {'objects': ['gcode_macro PRINT_START']}})
+            return
         data = json.dumps(PrusaLink.status).encode() if self.path == '/api/v1/status' else b''
         self.send_response(200 if data else 204)
         self.send_header('Content-Length', str(len(data)))
@@ -102,6 +126,13 @@ id = "miniis"
 name = "Prusa MINI IS"
 machine = "Prusa MINIIS 0.4 nozzle"
 upload = "none"
+
+[[printer]]
+id = "u1"
+name = "Snapmaker U1"
+machine = "Snapmaker U1 (0.4 nozzle)"
+upload = "moonraker"
+host = "127.0.0.1:{mock_port}"
 ''')
     proc = subprocess.Popen([sys.executable, str(REPO / 'server' / 'slicer_server.py'), '--config', str(cfg)],
                             stdout=open(tmp / 'service.log', 'w'), stderr=subprocess.STDOUT,
@@ -467,6 +498,76 @@ async def main():
                   'Drucker in der App: Status, Drucken nur nach Rückfrage, kein Druckstart während eines Drucks', f'{none_sent} {got} "{pill}" {busy_ids}')
             PrusaLink.status = {'printer': {'state': 'IDLE'}}
             await page.click('#bPrint'); await page.wait_for_timeout(300)
+
+            # version 27: several heads (Snapmaker U1, CORE One INDX), a 3MF with two colours
+            sys.path.insert(0, str(REPO / 'server'))
+            from test_multicolor import make_3mf
+            two = tmp / 'zweifarbig.3mf'
+            make_3mf(two, paint='4')
+            await page.set_input_files('#fileInput', str(two))
+            await page.wait_for_function("document.getElementById('fileName').textContent.includes('zweifarbig')", timeout=30000)
+            await page.click('#bPrint')
+            await page.wait_for_selector('#lsPrn', state='attached')
+            await page.select_option('#lsPrn', 'mac:u1')
+            await page.wait_for_selector('[data-lshead="1:3"]:not(:disabled)', timeout=20000)
+            on = "[...document.querySelectorAll('#printLocal [data-lshead].on')].filter(b => b.offsetParent).map(b => b.dataset.lshead).join()"
+            start = (await page.evaluate(on), await page.input_value('#lsWalls'), await page.is_disabled('[data-lshead="1:4"]'),
+                     await page.is_disabled('#lsSlice'), await page.eval_on_selector('[data-lstower=on]', "e => e.classList.contains('on')"),
+                     'aus der Datei' in await page.inner_text('#lsFileHint'))
+            check(start == ('1:1,2:2,sup:2', '2', True, True, True, True), 'Snapmaker U1: Köpfe vom Drucker, Farben zugeordnet, Werte der Datei, Turm an', start)
+            await page.click('[data-lssup="off"]')
+            await page.click('[data-lshead="1:3"]')
+            tint = await page.evaluate("(() => { const s = new Set(); window.__stlviewer.scene.traverse(o => { const c = o.isMesh && o.geometry.attributes.color; if (c) s.add([c.getX(0), c.getY(0), c.getZ(0)].map(v => v.toFixed(1)).join('/')); }); return [...s].join(' '); })()")
+            g27 = await gcode_of('#lsMac')
+            table = await page.evaluate("document.getElementById('lsSum').textContent")
+            grams = re.search(r'^; filament used \[mm\] = (.*)', g27, re.M)[1].split(', ')
+            used = [i + 1 for i, x in enumerate(grams) if float(x) > 0]
+            thumbs = re.findall(r'^; thumbnail(?:_QOI|_PNG)? begin (\d+x\d+)', g27, re.M)
+            check(used == [2, 3] and 'Turm' in table and '; wall_loops = 2' in g27 and ';TYPE:Support' not in g27 and thumbs == ['48x48', '300x300'] and '1.0/1.0/1.0' in tint,
+                  'Snapmaker U1: 3MF am Server, Farbe 1 auf Kopf 3, Turm, Vorschaubilder, Modell in Farbe der Köpfe', f'{used} "{table}" {thumbs} {tint}')
+            await page.click('#lsPreview')
+            await page.wait_for_selector('#gcPrev.show', timeout=20000)
+            lay = await page.inner_text('#gcLayer')
+            await page.click('#gcClose')
+            PrusaLink.u1['filament_type'][1] = 'PETG'
+            await page.click('#lsSend')
+            await page.wait_for_selector('#dialog.show .hcRow')
+            wrong = (await page.evaluate("[...document.querySelectorAll('#dlgButtons button')].map(b => b.dataset.id).join()"), 'jetzt PETG' in await page.inner_text('#dlgText'))
+            await page.click('#dlgButtons [data-id="close"]')
+            PrusaLink.u1['filament_type'][1] = 'PLA'
+            await page.click('#lsSend')
+            await page.wait_for_selector('#dialog.show .hcRow')
+            before = len(PrusaLink.uploads)
+            await page.click('#dlgButtons [data-id="print"]')
+            for _ in range(80):
+                if len(PrusaLink.uploads) > before: break
+                await asyncio.sleep(0.25)
+            check(wrong == ('close', True) and before == 0 and len(PrusaLink.uploads) == 1 and PrusaLink.uploads[0]['print'] and 'Schicht 1 /' in lay,
+                  'Snapmaker U1: Vorschau, falsches Material sperrt den Druck, sonst Druck nach Rückfrage', f'{wrong} {PrusaLink.uploads} {lay}')
+            await page.click('#lsAgain')
+            await page.click('[data-lstower="off"]')
+            g27 = await gcode_of('#lsMac')
+            check(';TYPE:Prime tower' not in g27, 'Reinigungsturm aus')
+            await page.click('#lsAgain')
+            await page.click('#lsLoad')
+            for n in (4, 8):
+                await page.select_option('#lsPrn', f'mac:Prusa CORE One INDX {n}T HF 0.4 nozzle')
+                await page.click('#lsHeadsLink')
+                await page.wait_for_selector('#sheetHeads.open')
+                for i, c in ((0, '#101010'), (n - 1, '#c62828')):
+                    await page.evaluate("([i, c]) => { const e = document.querySelector(`[data-hdcol=\"${i}\"]`); e.value = c; e.dispatchEvent(new Event('input')); }", [i, c])
+                await page.click('#hdSave')
+                await page.wait_for_selector(f'[data-lshead="2:{n}"].on')
+                await page.click('[data-lssup="off"]')
+                g27 = await gcode_of('#lsMac')
+                grams = re.search(r'^; filament used \[mm\] = (.*)', g27, re.M)[1].split(', ')
+                check([i + 1 for i, x in enumerate(grams) if float(x) > 0] == [1, n] and ';TYPE:Prime tower' not in g27
+                      and f'; printer_settings_id = Prusa CORE One INDX {n}T HF 0.4 nozzle' in g27, f'CORE One INDX {n}T: Köpfe eingetragen, Köpfe 1 und {n}, ohne Turm', grams)
+                await page.click('#lsAgain')
+                await page.click('#lsLoad')                    # changed values would ask when switching the printer
+            await page.select_option('#lsPrn', 'coreone')
+            await page.click('#bPrint'); await page.wait_for_timeout(300)
+            await load_model()
 
             # coordinate system in the viewer: X, Y, Z at the bed's origin, size follows the bed
             def axes_js(): return """() => { const v = window.__stlviewer, out = {};

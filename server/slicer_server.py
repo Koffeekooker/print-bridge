@@ -37,11 +37,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from orca_profiles import ProfileIndex
+import multicolor
 import printers
 import thumbnails
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.3"
+VERSION = "1.4"
 
 # ======================================================================
 #  Configuration
@@ -66,6 +67,7 @@ def load_config(path: Path) -> dict:
 CFG: dict = {}
 PROFILES: ProfileIndex | None = None
 PRINTER_INFO: list[dict] = []      # what /api/info returns, built once at start
+MULTI_INFO: list[dict] = []        # the same for the printers with several heads, configured or not
 SLICE_LOCK = asyncio.Lock()        # Orca uses all cores – one job at a time
 
 
@@ -91,11 +93,43 @@ def build_profile_index() -> ProfileIndex:
     return ProfileIndex(system_dirs, user_dirs)
 
 
+# Printers with several heads; the app offers them even if config.toml does not name them
+MULTI_HEAD = [("Snapmaker U1 (0.4 nozzle)", "Snapmaker U1"),
+              ("Prusa CORE One INDX 4T HF 0.4 nozzle", "CORE One INDX 4T"),
+              ("Prusa CORE One INDX 8T HF 0.4 nozzle", "CORE One INDX 8T")]
+
+
+def build_multi_info() -> list[dict]:
+    return [e for e in printer_info([{"id": "", "name": n, "machine": m} for m, n in MULTI_HEAD]) if not e["error"]]
+
+
+def head_count(machine: dict) -> int:
+    d = machine.get("nozzle_diameter")
+    return len(d) if isinstance(d, list) else 1
+
+
+def bed_range(machine: dict) -> tuple | None:
+    """(x0, y0, x1, y1) of the printable area"""
+    try:
+        pts = [tuple(float(x) for x in v.split("x")) for v in machine.get("printable_area") or []]
+        return min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)
+    except (ValueError, IndexError):
+        return None
+
+
+def first_value(v) -> str:
+    return str((v[0] if v else "") if isinstance(v, list) else v or "")
+
+
 def build_printer_info() -> list[dict]:
+    return printer_info(CFG["printer"])
+
+
+def printer_info(wanted: list[dict]) -> list[dict]:
     """For every printer in config.toml: matching process/filament presets
     and sensible defaults. Errors are reported instead of crashing."""
     out = []
-    for p in CFG["printer"]:
+    for p in wanted:
         entry = {"id": p["id"], "name": p.get("name", p["id"]), "machine": p["machine"],
                  "upload": p.get("upload", "none"), "error": None,
                  "processes": [], "filaments": [], "default_process": None, "default_filament": None}
@@ -139,8 +173,35 @@ def build_printer_info() -> list[dict]:
             entry["bed"] = [max(xs) - min(xs), max(ys) - min(ys), float(merged.get("printable_height", 0))]
         except (ValueError, IndexError):
             entry["bed"] = None
+        vendor = PROFILES.vendor_of(preset)
+
+        def shells(name):       # layers top / bottom and their minimum thickness, shown in the app's menu
+            d = PROFILES.merged(PROFILES.find(name, vendor))
+            try:
+                return [int(first_value(d[k + "_shell_layers"])) for k in ("top", "bottom")] + \
+                       [float(first_value(d.get(k + "_shell_thickness")) or 0) for k in ("top", "bottom")]
+            except (KeyError, ValueError):
+                return None
+        entry["shells"] = {n: v for n in procs if (v := shells(n))}
+        entry["heads"] = head_count(merged)
+        if entry["heads"] > 1:
+            entry["filament_types"] = {f: first_value(PROFILES.merged(PROFILES.find(f, vendor)).get("filament_type")) for f in fils}
+            proc = PROFILES.find(entry["default_process"] or "", vendor)
+            entry["tower"] = bool(proc) and first_value(PROFILES.merged(proc).get("enable_prime_tower")) == "1"
         out.append(entry)
     return out
+
+
+def filament_for(info: dict, head: dict) -> str | None:
+    """Filament profile for what a head reports, e.g. PLA / Generic / "" -> "Generic PLA @U1 0.4 nozzle".
+    The type always matches; brand and kind (Silk, Matte) as far as Orca has such a profile."""
+    kind, vendor, sub = head.get("type") or "", head.get("vendor") or "", head.get("sub") or ""
+    fits = [f for f, k in info["filament_types"].items() if k.upper() == kind.upper()]
+    short = {re.split(r"\s*@", f)[0].lower(): f for f in reversed(fits)}
+    for name in (f"{vendor} {kind} {sub}", f"{vendor} {sub} {kind}", f"Generic {kind} {sub}", f"{vendor} {kind}", f"Generic {kind}"):
+        if (hit := short.get(" ".join(name.split()).lower())):
+            return hit
+    return fits[0] if fits else None
 
 
 def printer_cfg(pid: str) -> dict:
@@ -227,7 +288,8 @@ async def root():
 @app.get("/api/info")
 async def info():
     # features: what an app may use (older servers lack the key)
-    return {"version": VERSION, "features": ["status", "connection", "machine"], "printers": PRINTER_INFO}
+    return {"version": VERSION, "features": ["status", "connection", "machine", "multi"],
+            "printers": PRINTER_INFO, "multi": MULTI_INFO}
 
 
 @app.post("/api/status")
@@ -241,9 +303,15 @@ async def printer_states(request: Request):
 
     async def one(x: dict) -> dict:
         try:
-            return await printers.status(cfg_connection(printer_cfg(x["id"])) if x.get("id") else app_connection(x))
+            machine = printer_cfg(x["id"])["machine"] if x.get("id") else x.get("machine")
+            s = await printers.status(cfg_connection(printer_cfg(x["id"])) if x.get("id") else app_connection(x))
         except HTTPException as e:
             return {"state": "offline", "message": e.detail}
+        info = next((i for i in PRINTER_INFO + MULTI_INFO if i["machine"] == machine and "filament_types" in i), None)
+        for h in s.get("heads") or [] if info else []:
+            if h["loaded"]:
+                h["filament"] = filament_for(info, h)
+        return s
     done = await asyncio.gather(*(one(x) for x in items))
     return {str(x.get("ref") or x.get("id")): d for x, d in zip(items, done)}
 
@@ -251,9 +319,9 @@ async def printer_states(request: Request):
 @app.post("/api/reload")
 async def reload_profiles():
     """Re-read Orca's presets, e.g. after you saved a new profile in Orca."""
-    global PROFILES, PRINTER_INFO
+    global PROFILES, PRINTER_INFO, MULTI_INFO
     PROFILES = build_profile_index()
-    PRINTER_INFO = build_printer_info()
+    PRINTER_INFO, MULTI_INFO = build_printer_info(), build_multi_info()
     return {"ok": True, "printers": len(PRINTER_INFO)}
 
 
@@ -377,6 +445,55 @@ def process_with_overrides(process: str, opts: dict, workdir: Path, extra: dict 
     return preset_with_changes(preset, changes, "process", workdir)
 
 
+def parse_multi(text: str, machine: dict, vendor: str) -> dict | None:
+    """The app's choice for a printer with several heads:
+    {"heads": [{"filament", "color"} or null, ...], "map": {"1": 2, ...} (3MF: colour -> head) or "head": 2
+     (one colour), "tower": bool, "support_head": 3 or 0, "rotation": [x, y, z, w] or null}"""
+    if not text.strip():
+        return None
+    n = head_count(machine)
+
+    def bad(what):
+        return HTTPException(400, f"multi: {what}")
+    try:
+        m = json.loads(text)
+        heads = m["heads"]
+        assert isinstance(heads, list) and n > 1 and len(heads) == n
+        files = [PROFILES.find(h["filament"], vendor) if h else None for h in heads]
+        mapping = {int(k): int(v) for k, v in (m.get("map") or {}).items()}
+        head, support = int(m.get("head") or 0), int(m.get("support_head") or 0)
+        rot = [float(x) for x in m["rotation"]] if m.get("rotation") else None
+        assert rot is None or len(rot) == 4
+    except (ValueError, KeyError, TypeError, AttributeError, AssertionError):
+        raise bad("ungültige Angaben")
+    for i, (h, f) in enumerate(zip(heads, files)):
+        if h and (f is None or f.type != "filament"):
+            raise bad(f"Filamentprofil „{h['filament']}“ (Kopf {i + 1}) nicht gefunden")
+    if not mapping and not head:
+        raise bad("kein Kopf gewählt")
+    for v in [*mapping.values(), *([head] if head else []), *([support] if support else [])]:
+        if not 1 <= v <= n or not files[v - 1]:
+            raise bad(f"Kopf {v} ist leer")
+    spare = next(f for f in files if f)         # empty heads need some profile, they are never used
+    return {"files": [f or spare for f in files], "map": mapping, "head": head, "support": support, "rotation": rot,
+            "colours": multicolor.distinct_colours([(h or {}).get("color") or "#FFFFFF" for h in heads]),
+            "tower": bool(m.get("tower"))}
+
+
+PATH_CONFLICT = (155, -101)        # CLI_GCODE_PATH_CONFLICTS (-101, as an exit code 155): part and tower collide
+
+
+async def run_orca(cmd: list[str], work: Path) -> tuple[int, str]:
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, cwd=str(work))
+    try:
+        log, _ = await asyncio.wait_for(proc.communicate(), CFG["server"]["slice_timeout"])
+    except asyncio.TimeoutError:
+        proc.kill()
+        raise HTTPException(504, "Slicen hat zu lange gedauert")
+    return proc.returncode, log.decode("utf-8", "replace")
+
+
 @app.post("/api/slice")
 async def slice_model(
     model: UploadFile = File(...),
@@ -392,11 +509,12 @@ async def slice_model(
     thumbs: UploadFile | None = File(None),
     thumb_sizes: str = Form(""),
     machine: str = Form(""),
+    multi: str = Form(""),
 ):
     """Slice with Orca on the Mac, for a printer of config.toml ("printer") or for any printer
     profile Orca has ("machine"). The app sends the same Orca settings as for the
     Mini-Slicer in "sets" (JSON list of key=value); supports/brim/infill/walls are the
-    older form fields and still work."""
+    older form fields and still work. "multi" (printers with several heads): see parse_multi."""
     p = printer_cfg(printer) if printer else {"id": "", "machine": machine}
     proc_sets, fil_sets = parse_sets(sets)
     try:
@@ -409,6 +527,12 @@ async def slice_model(
         missing = p["machine"] if preset is None or preset.type != "machine" else filament
         raise HTTPException(400, f"Profil „{missing}“ nicht gefunden (profile_dirs in config.toml)")
 
+    merged_machine = PROFILES.merged(preset)
+    heads = parse_multi(multi, merged_machine, PROFILES.vendor_of(preset))
+    if heads:
+        proc_sets["enable_prime_tower"] = "1" if heads["tower"] else "0"
+        proc_sets["support_filament"] = proc_sets["support_interface_filament"] = str(heads["support"])
+
     cleanup_jobs()
     job = uuid.uuid4().hex[:12]
     work = jobs_dir() / job
@@ -417,48 +541,62 @@ async def slice_model(
     # Orca names the object after the file (M486 labels, "cube20.stl_id_0_copy_0"); keep the
     # phone's file name, as the Mini-Slicer does, so both ways give the same G-code
     stem = re.sub(r'[\\/:\x00-\x1f]+', '_', Path(name).stem).strip(' .') or "model"
-    model_path = work / f"{stem[:80]}.stl"
+    colours = bool(heads and heads["map"])          # a 3MF with colours, else an STL
+    model_path = work / f"{stem[:80]}{'.3mf' if colours else '.stl'}"
     with open(model_path, "wb") as f:
         shutil.copyfileobj(model.file, f)
+    arrange = True
+    if colours:
+        original = model_path.rename(work / "original.3mf")
+        try:
+            done = await asyncio.to_thread(multicolor.prepare, original, model_path, heads["map"],
+                                           PROCESS_SET_KEYS, heads["rotation"], bed_range(merged_machine))
+        except multicolor.ModelError as e:
+            raise HTTPException(400, str(e))
+        original.unlink()
+        arrange = not done["keep_layout"]
 
     process_file = process_with_overrides(
         process, {"supports": supports, "brim": brim, "infill": infill, "walls": walls}, work, proc_sets)
-    filament_file = preset_with_changes(fil, fil_sets, "filament", work)
+    filament_file = ";".join(str(f.path) for f in heads["files"]) if heads else preset_with_changes(fil, fil_sets, "filament", work)
     # Plate type: Orca picks the bed temperature by plate type. The Orca window uses the printer's
     # default_bed_type, else "High Temp Plate" (Preset::get_default_bed_type); the command line
     # would stay at "Cool Plate" and take the wrong temperature (e.g. 60 instead of 85 °C for PETG
     # on the CORE One). config.toml may set bed_type per printer.
-    bed_type = p.get("bed_type") or PROFILES.merged(preset).get("default_bed_type") or "High Temp Plate"
+    bed_type = p.get("bed_type") or merged_machine.get("default_bed_type") or "High Temp Plate"
     cmd = [
         orca_binary(),
         "--slice", "0",                 # all plates (we only have one)
-        "--arrange", "1",               # place the model on the bed
+        "--arrange", "1" if arrange else "0",     # place the model on the bed, or keep the file's layout
         "--orient", "0",                # keep the orientation chosen on the phone
         "--export-statistics",          # plate_1.statistics.json: time, weight, length
         "--outputdir", str(out),
         "--curr-bed-type", bed_type,
         "--load-settings", f"{machine_file(preset, work)};{process_file}",
         "--load-filaments", filament_file,
+        *(["--filament-colour", ";".join(heads["colours"])] if heads else []),
+        *(["--ensure-on-bed"] if colours else []),
+        *(["--load-filament-ids", str(heads["head"])] if heads and not colours else []),
         str(model_path),
     ]
     (work / "command.txt").write_text(" ".join(f'"{c}"' if " " in c else c for c in cmd))
 
     started = time.time()
     async with SLICE_LOCK:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, cwd=str(work))
-        try:
-            log, _ = await asyncio.wait_for(proc.communicate(), CFG["server"]["slice_timeout"])
-        except asyncio.TimeoutError:
-            proc.kill()
-            raise HTTPException(504, "Slicen hat zu lange gedauert")
-    log_text = log.decode("utf-8", "replace")
+        code, log_text = await run_orca(cmd, work)
+        if code in PATH_CONFLICT and not arrange:
+            # the layout of the file leaves no room for the prime tower: let Orca arrange
+            arrange = True
+            cmd[cmd.index("--arrange") + 1] = "1"
+            code, log_text = await run_orca(cmd, work)
     (work / "orca.log").write_text(log_text)
 
     gcodes = sorted(out.glob("*.gcode")) + sorted(out.glob("*.bgcode"))
-    if proc.returncode != 0 or not gcodes:
+    if code != 0 or not gcodes:
         tail = "\n".join(l for l in log_text.splitlines() if l.strip())[-1500:]
-        raise HTTPException(422, f"Orca-Fehler (Code {proc.returncode}):\n{tail}")
+        if code in PATH_CONFLICT and heads and heads["tower"]:
+            raise HTTPException(422, "Modell und Reinigungsturm stoßen zusammen. Bitte weniger Teile auf die Platte legen oder den Turm ausschalten.")
+        raise HTTPException(422, f"Orca-Fehler (Code {code}):\n{tail}")
 
     # Rename to something readable on the printer display
     src = gcodes[0]
@@ -477,6 +615,8 @@ async def slice_model(
     result = {"job": job, "file": fname, "size": final.stat().st_size, "thumbnails": len(pictures),
               "slice_seconds": round(time.time() - started, 1),
               "printer": printer, "process": process, "filament": filament, **stats}
+    if colours and done["copies"] > 1:
+        result["rearranged"] = arrange          # the app says so: the plate looks different from the file
     (work / "result.json").write_text(json.dumps(result, indent=1))
     return result
 
@@ -491,6 +631,20 @@ def gcode_machine(path: Path) -> str | None:
         tail = f.read().decode("utf-8", "replace")
     m = re.search(r"^; printer_settings_id = (.+)$", tail, re.M)
     return m.group(1).strip() if m else None
+
+
+def gcode_heads(path: Path) -> list[dict]:
+    """Heads a G-code uses and their filament: [{"head": 1, "type": "PLA"}, ...] (Orca's comments at the end)"""
+    with open(path, "rb") as f:
+        f.seek(max(0, path.stat().st_size - 400000))
+        tail = f.read().decode("utf-8", "replace")
+    grams = re.search(r"^; filament used \[mm\] = (.+)$", tail, re.M)
+    types = re.search(r"^; filament_type = (.+)$", tail, re.M)
+    if not grams or not types:
+        return []
+    kinds = [t.strip().strip('"') for t in types[1].split(";")]
+    return [{"head": i + 1, "type": kinds[i] if i < len(kinds) else ""}
+            for i, g in enumerate(grams[1].split(",")) if float(g) > 0]
 
 
 @app.post("/api/gcode")
@@ -550,6 +704,8 @@ def read_statistics(outdir: Path, gcode: Path) -> dict:
             res["weight_g"] = s.get("weight")
             res["layers"] = s.get("layer_count")
             res["length_m"] = round(sum(f.get("length", 0) for f in s.get("filaments", [])) / 1000, 2)
+            res["tower_g"] = round(sum((f.get("prime_tower") or {}).get("weight", 0) for f in s.get("filaments", [])), 2)
+            res["heads"] = [{"head": f["id"], "weight_g": round(f.get("weight", 0), 2)} for f in s.get("filaments", []) if f.get("length", 0) > 0]
             return res
         except (ValueError, KeyError):
             pass
@@ -611,7 +767,7 @@ async def send_to_printer(job: str, request: Request):
         if machine and machine != p["machine"]:
             raise HTTPException(400, f"G-Code ist für „{machine}“, {name} ist „{p['machine']}“")
     try:
-        await printers.send(conn, path, start)
+        await printers.send(conn, path, start, gcode_heads(path))
     except printers.PrinterError as e:
         raise HTTPException(502, str(e))
     return {"ok": True, "printer": name, "file": path.name, "started": start}
@@ -649,7 +805,7 @@ async def self_test():
             r = await slice_model(model=FakeUpload, printer=p["id"], process=p["default_process"],
                                   filament=p["default_filament"], supports="profile", brim="profile",
                                   infill="", walls="", name="Testwuerfel",
-                                  sets="", thumbs=None, machine="")   # called directly: FastAPI fills in no defaults
+                                  sets="", thumbs=None, machine="", multi="")   # called directly: FastAPI fills in no defaults
             t = r["time_s"] or 0
             print(f"   OK: {r['file']}  {int(t // 60)} min  {r['weight_g']} g  ({r['slice_seconds']} s gerechnet)")
         except HTTPException as e:
@@ -658,14 +814,14 @@ async def self_test():
 
 # ======================================================================
 def main():
-    global CFG, PROFILES, PRINTER_INFO
+    global CFG, PROFILES, PRINTER_INFO, MULTI_INFO
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=str(HERE / "config.toml"))
     ap.add_argument("--test", action="store_true", help="Würfel auf allen Druckern slicen")
     args = ap.parse_args()
     CFG = load_config(Path(args.config))
     PROFILES = build_profile_index()
-    PRINTER_INFO = build_printer_info()
+    PRINTER_INFO, MULTI_INFO = build_printer_info(), build_multi_info()
     if args.test:
         asyncio.run(self_test())
         return

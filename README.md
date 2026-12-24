@@ -10,7 +10,8 @@ settings, with two buttons at the bottom:
   CORE One L HF, MINI IS, MK3.5, MK3.9S, MK4 and Voron 0, each with a 0.4 mm nozzle.
 - **Slice on the server:** the **Orca server** (a small service on your own Mac, folder
   [`server/`](server/README.md), [Anleitung auf Deutsch](server/README.de.md)) slices with **OrcaSlicer** and the same settings; this also
-  covers printers that only the server knows (`config.toml`, e.g. the Snapmaker U1).
+  covers printers with several heads (Snapmaker U1, CORE One INDX 4T and 8T): a multi-colour 3MF, each colour on the
+  head you tap, optional prime tower, supports on a head of their own.
 
 Both ways end in the same result: preview, save the G-code, print. Printers are set up in the app's
 settings (PrusaLink or Klipper/Moonraker). Status and printing go through the Orca server, because a
