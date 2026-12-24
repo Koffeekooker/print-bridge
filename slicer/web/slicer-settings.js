@@ -55,17 +55,6 @@ export const PRINTERS = {
   // Processes: those Orca 2.5.3 links to the machine (compatible_printers / _condition), without
   // the ultra-fine, high-flow and soluble ones. Filaments: Orca's profile for that printer if it
   // has one, else Prusa's common "@Prusa" one, else the library's "@System" one (as in Orca).
-  mini: {
-    label: 'MINI · 0,4 mm',
-    machine: 'Prusa MINI 0.4 nozzle',
-    bed: { name: 'Prusa MINI', x: 180, y: 180, z: 180 },
-    bedType: 'High Temp Plate',
-    // Orca 2.5.3 links only one process to the MINI without input shaper
-    processes: ['0.20mm Standard @MINI'],
-    process: '0.20mm Standard @MINI',
-    filaments: filamentsFor('@Prusa', { 'Generic PLA Silk': 'Generic PLA Silk @System' }),
-    thumbnails: [[16, 16], [220, 124], [200, 240], [640, 480]],
-  },
   miniis: {
     label: 'MINI IS · 0,4 mm',
     machine: 'Prusa MINIIS 0.4 nozzle',
@@ -77,17 +66,6 @@ export const PRINTERS = {
     filaments: filamentsFor('@Prusa MINIIS', { 'Generic PLA Silk': 'Generic PLA Silk @System' }),
     thumbnails: [[16, 16], [220, 124], [200, 240], [640, 480]],
   },
-  mk3s: {
-    label: 'MK3S/MK3S+ · 0,4 mm',
-    machine: 'Prusa MK3S 0.4 nozzle',
-    bed: { name: 'Prusa MK3S', x: 250, y: 210, z: 210 },
-    bedType: 'High Temp Plate',
-    processes: ['0.10mm Detail @MK3S 0.4', '0.15mm Quality @MK3S 0.4', '0.20mm Standard @MK3S 0.4',
-                '0.20mm Speed @MK3S 0.4', '0.30mm Draft @MK3S 0.4'],
-    process: '0.20mm Speed @MK3S 0.4',
-    filaments: filamentsFor('@Prusa', { 'Generic PLA Silk': 'Generic PLA Silk @System' }),
-    thumbnails: [[160, 120]],
-  },
   mk35: {
     label: 'MK3.5 · 0,4 mm',
     machine: 'Prusa MK3.5 0.4 nozzle',
@@ -97,6 +75,18 @@ export const PRINTERS = {
                 '0.20mm Standard @MK3.5', '0.20mm Speed @MK3.5'],
     process: '0.20mm Standard @MK3.5',
     filaments: filamentsFor('@Prusa MK3.5', { 'Generic PLA Silk': 'Generic PLA Silk @System' }),
+  },
+  // The MK3.9S is not in Orca 2.5.3. In Prusa's own profiles (PrusaResearch 2.5.20) it equals the MK4S
+  // except for the model check, so profiles/extra derives it from Orca's MK4S (M862.3 P "MK3.9S").
+  mk39s: {
+    label: 'MK3.9S · 0,4 mm',
+    machine: 'Prusa MK3.9S 0.4 nozzle',
+    bed: { name: 'Prusa MK3.9S', x: 250, y: 210, z: 220 },
+    bedType: 'High Temp Plate',
+    processes: ['0.10mm FAST DETAIL @MK4S 0.4', '0.15mm STRUCTURAL @MK4S 0.4', '0.15mm SPEED @MK4S 0.4',
+                '0.20mm STRUCTURAL @MK4S 0.4', '0.20mm SPEED @MK4S 0.4'],
+    process: '0.20mm SPEED @MK4S 0.4',
+    filaments: filamentsFor('@Prusa MK4S'),
   },
   mk4: {
     label: 'MK4 · 0,4 mm',
@@ -108,15 +98,17 @@ export const PRINTERS = {
     process: '0.20mm Standard @MK4',
     filaments: filamentsFor('@Prusa MK4', { 'Generic PLA Silk': 'Generic PLA Silk @System' }),
   },
-  mk4s: {
-    label: 'MK4S · 0,4 mm',
-    machine: 'Prusa MK4S 0.4 nozzle',
-    bed: { name: 'Prusa MK4S', x: 250, y: 210, z: 220 },
+  // Klipper. Orca's start G-code calls PRINT_START / PRINT_END: the printer.cfg needs these macros.
+  voron0: {
+    label: 'Voron 0 · 0,4 mm',
+    machine: 'Voron 0.1 0.4 nozzle',
+    bed: { name: 'Voron 0', x: 120, y: 120, z: 120 },
     bedType: 'High Temp Plate',
-    processes: ['0.10mm FAST DETAIL @MK4S 0.4', '0.15mm STRUCTURAL @MK4S 0.4', '0.15mm SPEED @MK4S 0.4',
-                '0.20mm STRUCTURAL @MK4S 0.4', '0.20mm SPEED @MK4S 0.4'],
-    process: '0.20mm SPEED @MK4S 0.4',
-    filaments: filamentsFor('@Prusa MK4S'),
+    processes: ['0.12mm Fine @Voron', '0.15mm Optimal @Voron', '0.20mm Standard @Voron',
+                '0.24mm Draft @Voron', '0.28mm Extra Draft @Voron'],
+    process: '0.20mm Standard @Voron',
+    filaments: filamentsFor('@System'),
+    thumbnails: [],                    // the profile asks for none
   },
 };
 export const FILAMENTS = GENERIC;

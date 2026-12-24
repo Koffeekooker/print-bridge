@@ -31,3 +31,6 @@ cube20-mk4       | cube20.stl          | Prusa MK4 0.4 nozzle           | Generi
 boxhex-mk4-asa   | boxhex-box.stl      | Prusa MK4 0.4 nozzle           | Generic ASA @Prusa MK4             | 0.28mm Standard @MK4                 | brim_type=outer_only brim_width=5 sparse_infill_pattern=adaptivecubic
 cube20-mk4s      | cube20.stl          | Prusa MK4S 0.4 nozzle          | Generic PLA @Prusa MK4S            | 0.20mm SPEED @MK4S 0.4               |
 benchy-mk4s-silk | benchy.stl          | Prusa MK4S 0.4 nozzle          | Generic PLA Silk @Prusa MK4S       | 0.15mm STRUCTURAL @MK4S 0.4          | wall_loops=2 top_shell_layers=5 top_shell_thickness=0
+# 24.12.2026: Voron 0 (Klipper). The MK3.9S has no Orca reference; it equals the MK4S cases but for the model check.
+cube20-v0        | cube20.stl          | Voron 0.1 0.4 nozzle           | Generic PLA @System                | 0.20mm Standard @Voron               |
+benchy-v0-abs    | benchy.stl          | Voron 0.1 0.4 nozzle           | Generic ABS @System                | 0.15mm Optimal @Voron                | brim_type=outer_only brim_width=3

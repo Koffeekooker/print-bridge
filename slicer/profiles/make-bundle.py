@@ -12,7 +12,7 @@ if '--pack' in argv:
     i = argv.index('--pack'); pack = argv[i + 1]; del argv[i:i + 2]
 src, out = argv[0], argv[1]
 listfile = argv[2] if len(argv) > 2 else os.path.join(os.path.dirname(__file__), 'presets.txt')
-VENDORS = ['Prusa', 'OrcaFilamentLibrary']
+VENDORS = ['Prusa', 'Voron', 'OrcaFilamentLibrary']
 LISTS = ['machine_model_list', 'process_list', 'filament_list', 'machine_list']
 
 manifest, index = {}, {}
@@ -22,6 +22,19 @@ for v in VENDORS:
     for lst in LISTS:
         for e in manifest[v].get(lst, []):
             index.setdefault((v, e['name']), (lst, e))
+
+# Presets of our own (printers Orca does not have), same layout: extra/<vendor>/machine/<name>.json
+extra = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'extra')
+own = {}
+for v in VENDORS:
+    folder = os.path.join(extra, v, 'machine')
+    for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        e = {'name': json.load(open(os.path.join(folder, f)))['name'], 'sub_path': 'machine/' + f}
+        manifest[v]['machine_list'].append(e)
+        index[(v, e['name'])] = ('machine_list', e)
+        own[(v, e['name'])] = os.path.join(folder, f)
+def source(v, e):
+    return own.get((v, e['name'])) or os.path.join(src, v, e['sub_path'])
 
 def lookup(name, prefer):
     for v in [prefer] + [x for x in VENDORS if x != prefer]:
@@ -36,7 +49,7 @@ while todo:
     if (v, n) in keep:
         continue
     keep.add((v, n))
-    j = json.load(open(os.path.join(src, v, index[(v, n)][1]['sub_path'])))
+    j = json.load(open(source(v, index[(v, n)][1])))
     refs = ([j['inherits']] if j.get('inherits') else []) + list(j.get('include') or [])
     if j.get('printer_model'):
         refs.append(j['printer_model'])
@@ -51,7 +64,7 @@ for v in VENDORS:
             for e in m[lst]:
                 dst = os.path.join(out, v, e['sub_path'])
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
-                shutil.copyfile(os.path.join(src, v, e['sub_path']), dst)
+                shutil.copyfile(source(v, e), dst)
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, v + '.json'), 'w') as f:
         json.dump(m, f, indent=4)

@@ -29,19 +29,19 @@ Then edit `config.toml` (`open -e config.toml`):
 
 1. In `[server]`, remove the `#` before
    `profile_dirs = ["~/orca-2.5.3/resources/profiles"]`. Without it no printer is found.
-2. Fill in one `[[printer]]` block per printer (address, PrusaLink password) and delete the examples you do not need.
+2. Printers are easiest to set up **in the app** (see below). A `[[printer]]` block is only needed for a printer the
+   phone cannot slice for (e.g. the Snapmaker U1) or for a list of your own profiles. Delete the examples you do not need.
    `machine` must be spelled exactly as in Orca:
 
 | Printer | `machine` |
 |---|---|
 | Prusa CORE One / One+ | `Prusa CORE One 0.4 nozzle` |
 | Prusa CORE One L (HF) | `Prusa CORE One L HF 0.4 nozzle` |
-| Prusa MINI | `Prusa MINI 0.4 nozzle` |
-| Prusa MINI with input shaper | `Prusa MINIIS 0.4 nozzle` |
-| Prusa MK3S / MK3S+ | `Prusa MK3S 0.4 nozzle` |
+| Prusa MINI IS (input shaper) | `Prusa MINIIS 0.4 nozzle` |
 | Prusa MK3.5 | `Prusa MK3.5 0.4 nozzle` |
+| Prusa MK3.9S | `Prusa MK3.9S 0.4 nozzle` |
 | Prusa MK4 | `Prusa MK4 0.4 nozzle` |
-| Prusa MK4S | `Prusa MK4S 0.4 nozzle` |
+| Voron 0 | `Voron 0.1 0.4 nozzle` |
 | Snapmaker U1 (server only) | `Snapmaker U1 (0.4 nozzle)` |
 
 Restart the service and test everything:
@@ -70,11 +70,22 @@ Give the Mac and the printers fixed addresses in the router. If the Mac's addres
 
 ## In the app
 
-Open a model → **🖨️ Slice** → ⚙ Connection → enter the address `https://<IP of the Mac>:8443` and the
-token (shown by `install.sh` at the end). The first time, Chrome asks whether the site may access
-devices on the local network → **Allow**.
+1. **⚙ Settings** → **Orca server** → enter the address `https://<IP of the Mac>:8443` and the
+   token (shown by `install.sh` at the end) → **Connect**. The first time, Chrome asks whether the site may access
+   devices on the local network → **Allow**.
+2. **⚙ Settings** → **Printers** → **+ Add**: model, IP address and, for PrusaLink, the password (user `maker`;
+   on the printer: Settings → Network → PrusaLink). Klipper needs the IP address only. **Test**, then **Save**.
+
+The printer data stays on the phone and goes only to your own server, with each request; the server does not
+store it. Klipper printers need the macros `PRINT_START` and `PRINT_END` in their `printer.cfg`; without
+`PRINT_START` the server does not start a print.
 
 ## Technical details
+
+**Printers:** `POST /api/status` returns the state of several printers, each given by its `id` from `config.toml` or by
+its connection data from the app; `POST /api/jobs/{job}/send` takes `connection` the same way. Only addresses in the
+home network are accepted. The server refuses to start a print while the printer is busy, and G-code that was
+sliced for another printer. See `printers.py`; test with stand-in printers: `python test_printers.py`.
 
 **Slice on the server:** `POST /api/slice` receives, besides printer, process and filament profile, the
 phone's settings as `sets` (JSON list of `key=value`, the same as for the Mini-Slicer,

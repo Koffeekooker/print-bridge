@@ -5,7 +5,9 @@ usage: flatten.py <profiles_dir> <preset name> <out.json> [--only-existing] [key
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1]); name = sys.argv[2]; out = pathlib.Path(sys.argv[3])
 index = {}
-for vendor in ("Prusa", "OrcaFilamentLibrary"):
+# the preset's own vendor first: base presets such as fdm_process_common exist once per vendor
+vendors = ["Voron", "Prusa", "OrcaFilamentLibrary"] if name.endswith("@Voron") else ["Prusa", "Voron", "OrcaFilamentLibrary"]
+for vendor in vendors:
     for f in (root / vendor).rglob("*.json"):
         try:
             d = json.loads(f.read_text(encoding="utf-8"))

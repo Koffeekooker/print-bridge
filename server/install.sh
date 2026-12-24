@@ -36,7 +36,7 @@ if [ ! -f config.toml ]; then
   cp config.example.toml config.toml
   TOKEN="$(openssl rand -hex 16)"
   sed -i '' "s/CHANGE-ME/$TOKEN/" config.toml
-  echo "   config.toml created – enter the printer addresses and PrusaLink credentials!"
+  echo "   config.toml created – enter profile_dirs, delete the example printers (see README)"
 fi
 TOKEN="$(grep -E '^token' config.toml | sed -E 's/.*"(.*)".*/\1/')"
 

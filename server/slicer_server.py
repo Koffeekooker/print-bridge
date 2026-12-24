@@ -30,7 +30,6 @@ import tomllib
 import uuid
 from pathlib import Path
 
-import httpx
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -38,10 +37,11 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from orca_profiles import ProfileIndex
+import printers
 import thumbnails
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.2"
+VERSION = "1.3"
 
 # ======================================================================
 #  Configuration
@@ -86,6 +86,8 @@ def build_profile_index() -> ProfileIndex:
         app / "Contents" / "Resources" / "profiles",   # profiles shipped with the app
     ]
     user_dirs = [Path(os.path.expanduser(p)) for p in s.get("user_profile_dirs", [])] or [data / "user"]
+    # printers Orca does not have (MK3.9S), derived from its profiles
+    system_dirs.append(HERE.parent / "slicer" / "profiles" / "extra")
     return ProfileIndex(system_dirs, user_dirs)
 
 
@@ -164,9 +166,20 @@ def printer_host(p: dict) -> str:
                 break
     if not host:
         raise HTTPException(400, f"Für {p.get('name', p['id'])} ist keine Adresse eingetragen")
-    if not host.startswith("http"):
-        host = "http://" + host
-    return host.rstrip("/")
+    return host
+
+
+def cfg_connection(p: dict) -> dict:
+    """Connection (see printers.py) of a printer in config.toml"""
+    return {"type": p.get("upload", "none"), "host": printer_host(p), "user": p.get("username", "maker"),
+            "password": p.get("password"), "api_key": p.get("api_key")}
+
+
+def app_connection(c: dict) -> dict:
+    """Connection sent by the app; only used for this request, never stored or logged"""
+    if not isinstance(c, dict) or c.get("type") not in ("prusalink", "moonraker"):
+        raise HTTPException(400, "Unbekannter Anschluss")
+    return {k: str(c.get(k) or "")[:200] for k in ("type", "host", "user", "password")}
 
 
 # ======================================================================
@@ -213,7 +226,26 @@ async def root():
 
 @app.get("/api/info")
 async def info():
-    return {"version": VERSION, "printers": PRINTER_INFO}
+    # features: what an app may use (older servers lack the key)
+    return {"version": VERSION, "features": ["status", "connection", "machine"], "printers": PRINTER_INFO}
+
+
+@app.post("/api/status")
+async def printer_states(request: Request):
+    """{"printers": [{"ref", "id"} (config.toml) or {"ref", type, host, user, password} (app)]}
+    -> {ref: status}, see printers.py"""
+    body = await request.json()
+    items = body.get("printers") if isinstance(body, dict) else None
+    if not isinstance(items, list) or len(items) > 20 or not all(isinstance(x, dict) for x in items):
+        raise HTTPException(400, "printers: Liste erwartet")
+
+    async def one(x: dict) -> dict:
+        try:
+            return await printers.status(cfg_connection(printer_cfg(x["id"])) if x.get("id") else app_connection(x))
+        except HTTPException as e:
+            return {"state": "offline", "message": e.detail}
+    done = await asyncio.gather(*(one(x) for x in items))
+    return {str(x.get("ref") or x.get("id")): d for x, d in zip(items, done)}
 
 
 @app.post("/api/reload")
@@ -302,6 +334,19 @@ def preset_with_changes(preset, changes: dict, kind: str, workdir: Path) -> str:
     return str(f)
 
 
+def machine_file(preset, workdir: Path) -> str:
+    """Printer profile for Orca. Our own ones (profiles/extra) are resolved into one file, because
+    Orca does not find their parent (see preset_with_changes)."""
+    if "extra" not in preset.path.parts:
+        return str(preset.path)
+    data = dict(PROFILES.merged(preset))
+    for k in ("inherits", "setting_id", "include"):
+        data.pop(k, None)
+    f = workdir / "machine.json"
+    f.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    return str(f)
+
+
 def process_with_overrides(process: str, opts: dict, workdir: Path, extra: dict | None = None) -> str:
     """Returns the file for --load-settings. Without changes: the system
     preset file itself. With changes: a self-contained user preset (parent settings merged in)."""
@@ -335,7 +380,7 @@ def process_with_overrides(process: str, opts: dict, workdir: Path, extra: dict 
 @app.post("/api/slice")
 async def slice_model(
     model: UploadFile = File(...),
-    printer: str = Form(...),
+    printer: str = Form(""),
     process: str = Form(...),
     filament: str = Form(...),
     supports: str = Form("profile"),
@@ -346,20 +391,23 @@ async def slice_model(
     sets: str = Form(""),
     thumbs: UploadFile | None = File(None),
     thumb_sizes: str = Form(""),
+    machine: str = Form(""),
 ):
-    """Slice with Orca on the Mac. The app sends the same Orca settings as for the
+    """Slice with Orca on the Mac, for a printer of config.toml ("printer") or for any printer
+    profile Orca has ("machine"). The app sends the same Orca settings as for the
     Mini-Slicer in "sets" (JSON list of key=value); supports/brim/infill/walls are the
     older form fields and still work."""
-    p = printer_cfg(printer)
+    p = printer_cfg(printer) if printer else {"id": "", "machine": machine}
     proc_sets, fil_sets = parse_sets(sets)
     try:
         pictures = thumbnails.parse_upload(await thumbs.read(), thumb_sizes) if thumbs else []
     except ValueError as e:
         raise HTTPException(400, f"Vorschaubilder: {e}")
-    machine = PROFILES.find(p["machine"])
-    fil = PROFILES.find(filament, PROFILES.vendor_of(machine) if machine else "")
-    if machine is None or fil is None:
-        raise HTTPException(400, "Drucker- oder Filamentprofil nicht gefunden")
+    preset = PROFILES.find(p["machine"])
+    fil = PROFILES.find(filament, PROFILES.vendor_of(preset) if preset else "")
+    if preset is None or preset.type != "machine" or fil is None:
+        missing = p["machine"] if preset is None or preset.type != "machine" else filament
+        raise HTTPException(400, f"Profil „{missing}“ nicht gefunden (profile_dirs in config.toml)")
 
     cleanup_jobs()
     job = uuid.uuid4().hex[:12]
@@ -380,7 +428,7 @@ async def slice_model(
     # default_bed_type, else "High Temp Plate" (Preset::get_default_bed_type); the command line
     # would stay at "Cool Plate" and take the wrong temperature (e.g. 60 instead of 85 °C for PETG
     # on the CORE One). config.toml may set bed_type per printer.
-    bed_type = p.get("bed_type") or PROFILES.merged(machine).get("default_bed_type") or "High Temp Plate"
+    bed_type = p.get("bed_type") or PROFILES.merged(preset).get("default_bed_type") or "High Temp Plate"
     cmd = [
         orca_binary(),
         "--slice", "0",                 # all plates (we only have one)
@@ -389,7 +437,7 @@ async def slice_model(
         "--export-statistics",          # plate_1.statistics.json: time, weight, length
         "--outputdir", str(out),
         "--curr-bed-type", bed_type,
-        "--load-settings", f"{machine.path};{process_file}",
+        "--load-settings", f"{machine_file(preset, work)};{process_file}",
         "--load-filaments", filament_file,
         str(model_path),
     ]
@@ -422,7 +470,7 @@ async def slice_model(
     # in the sizes and formats of the printer profile
     if pictures and final.suffix == ".gcode":
         by_size = {(w, h): rgba for w, h, rgba in pictures}
-        want = thumbnails.profile_sizes(PROFILES.merged(machine))
+        want = thumbnails.profile_sizes(PROFILES.merged(preset))
         thumbnails.insert(final, [(w, h, f, by_size[(w, h)]) for w, h, f in want if (w, h) in by_size])
 
     stats = read_statistics(out, final)
@@ -448,7 +496,7 @@ def gcode_machine(path: Path) -> str | None:
 @app.post("/api/gcode")
 async def upload_gcode(
     gcode: UploadFile = File(...),
-    printer: str = Form(...),
+    printer: str = Form(""),
     name: str = Form("modell"),
     process: str = Form(""),
     filament: str = Form(""),
@@ -456,7 +504,7 @@ async def upload_gcode(
 ):
     """G-code sliced on the phone ("Hier slicen"): kept as a job like /api/slice,
     then /api/jobs/{job}/send passes it on to the printer."""
-    p = printer_cfg(printer)
+    p = printer_cfg(printer) if printer else None
     cleanup_jobs()
     job = uuid.uuid4().hex[:12]
     work = jobs_dir() / job
@@ -476,7 +524,7 @@ async def upload_gcode(
     if machine is None:
         shutil.rmtree(work, ignore_errors=True)
         raise HTTPException(400, "Keine G-Code-Datei von Orca/Mini-Slicer")
-    if machine != p["machine"]:
+    if p and machine != p["machine"]:
         shutil.rmtree(work, ignore_errors=True)
         raise HTTPException(400, f"G-Code ist für „{machine}“, {p.get('name', printer)} ist „{p['machine']}“")
     try:
@@ -548,39 +596,25 @@ async def send_to_printer(job: str, request: Request):
     body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
     start = bool(body.get("print", False))
     path, result = job_file(job)
-    p = printer_cfg(body.get("printer") or result["printer"])
-    kind = p.get("upload", "none")
-    host = printer_host(p)
-    data = path.read_bytes()
-    async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=8)) as client:
-        try:
-            if kind == "prusalink":
-                # PrusaLink v1 API: PUT the raw file onto the USB stick
-                # Newer PrusaLink prefers HTTP Digest (user "maker" + the password shown on the
-                # printer); the older API key still works if no password is configured.
-                hdrs = {"Content-Type": "text/x.gcode", "Overwrite": "?1",
-                        "Print-After-Upload": "?1" if start else "?0"}
-                auth = None
-                if p.get("password"):
-                    auth = httpx.DigestAuth(p.get("username", "maker"), p["password"])
-                elif p.get("api_key"):
-                    hdrs["X-Api-Key"] = p["api_key"]
-                r = await client.put(
-                    f"{host}/api/v1/files/usb/{path.name}", content=data, headers=hdrs, auth=auth)
-            elif kind == "moonraker":
-                # Moonraker (Klipper): multipart upload into the gcodes folder
-                headers = {"X-Api-Key": p["api_key"]} if p.get("api_key") else {}
-                r = await client.post(
-                    f"{host}/server/files/upload", headers=headers,
-                    files={"file": (path.name, data, "application/octet-stream")},
-                    data={"root": "gcodes", "print": "true" if start else "false"})
-            else:
-                raise HTTPException(400, f"Für {p.get('name')} ist kein Upload eingerichtet")
-        except httpx.HTTPError as e:
-            raise HTTPException(502, f"Drucker nicht erreichbar ({host}): {e}")
-    if r.status_code >= 300:
-        raise HTTPException(502, f"Drucker meldet {r.status_code}: {r.text[:300]}")
-    return {"ok": True, "printer": p.get("name"), "file": path.name, "started": start}
+    if body.get("connection"):
+        conn, name = app_connection(body["connection"]), str(body.get("name") or "Drucker")[:60]
+        # the app names the profile of that printer; G-code for another one must not get there
+        machine = gcode_machine(path)
+        if body.get("machine") and machine and machine != body["machine"]:
+            raise HTTPException(400, f"G-Code ist für „{machine}“, {name} ist „{body['machine']}“")
+    else:
+        p = printer_cfg(body.get("printer") or result["printer"])
+        if p.get("upload", "none") == "none":
+            raise HTTPException(400, f"Für {p.get('name')} ist kein Upload eingerichtet")
+        conn, name = cfg_connection(p), p.get("name")
+        machine = gcode_machine(path)
+        if machine and machine != p["machine"]:
+            raise HTTPException(400, f"G-Code ist für „{machine}“, {name} ist „{p['machine']}“")
+    try:
+        await printers.send(conn, path, start)
+    except printers.PrinterError as e:
+        raise HTTPException(502, str(e))
+    return {"ok": True, "printer": name, "file": path.name, "started": start}
 
 
 # ======================================================================
@@ -615,7 +649,7 @@ async def self_test():
             r = await slice_model(model=FakeUpload, printer=p["id"], process=p["default_process"],
                                   filament=p["default_filament"], supports="profile", brim="profile",
                                   infill="", walls="", name="Testwuerfel",
-                                  sets="", thumbs=None)   # called directly: FastAPI fills in no defaults
+                                  sets="", thumbs=None, machine="")   # called directly: FastAPI fills in no defaults
             t = r["time_s"] or 0
             print(f"   OK: {r['file']}  {int(t // 60)} min  {r['weight_g']} g  ({r['slice_seconds']} s gerechnet)")
         except HTTPException as e:

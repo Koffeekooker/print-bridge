@@ -8,7 +8,7 @@ Alles bleibt im Heimnetz, am Router wird **kein Port** geöffnet.
 
 **Brauchst du ihn überhaupt?** „Hier slicen“ läuft ganz ohne Server auf dem Handy. Den Server brauchst du,
 
-- um G-Code vom Handy direkt an den Drucker zu senden,
+- um vom Handy aus zu drucken und den Status der Drucker zu sehen,
 - für Drucker, die das Handy nicht selbst slicen kann (z. B. Snapmaker U1).
 
 ## Was du brauchst
@@ -53,7 +53,7 @@ Auf dem Schreibtisch liegt danach die Datei **Print-Bridge-Zertifikat.crt** für
 
 Fragt macOS, ob „python“ eingehende Verbindungen annehmen darf, wähle **Erlauben**.
 
-## 4. Drucker eintragen
+## 4. Einstellungen am Mac
 
 ```bash
 open -e config.toml
@@ -65,16 +65,17 @@ open -e config.toml
    profile_dirs = ["~/orca-2.5.3/resources/profiles"]
    ```
 
-2. Für jeden deiner Drucker einen Block `[[printer]]` ausfüllen. **Beispiele, die du nicht brauchst, löschen.**
+2. **Die Beispiele mit `[[printer]]` löschen.** Deine Drucker trägst du später in der App ein (Schritt 6).
+   Einen Block `[[printer]]` brauchst du nur für Drucker, die das Handy nicht selbst slicen kann, z. B. den
+   Snapmaker U1:
 
    ```toml
    [[printer]]
-   id       = "coreone"
-   name     = "CORE One"
-   machine  = "Prusa CORE One 0.4 nozzle"
-   upload   = "prusalink"
+   id       = "u1"
+   name     = "Snapmaker U1"
+   machine  = "Snapmaker U1 (0.4 nozzle)"
+   upload   = "moonraker"
    host     = "192.168.178.XX"
-   password = "PRUSALINK-PASSWORT"
    ```
 
 | Eintrag | Bedeutung |
@@ -83,7 +84,7 @@ open -e config.toml
 | `machine` | Name des Druckerprofils, **genau wie in Orca** |
 | `upload` | `prusalink` (Prusa), `moonraker` (Klipper) oder `none` (nur slicen) |
 | `host` | IP-Adresse des Druckers |
-| `password` | Passwort von PrusaLink, am Drucker unter Einstellungen → Netzwerk → PrusaLink |
+| `password` | nur bei `prusalink`: Passwort, am Drucker unter Einstellungen → Netzwerk → PrusaLink |
 | `bed_type` | freiwillig: Druckplatte wie in Orca, z. B. `Textured PEI Plate` |
 
 Namen für `machine`, die auch die App kennt:
@@ -92,12 +93,11 @@ Namen für `machine`, die auch die App kennt:
 |---|---|
 | Prusa CORE One / One+ | `Prusa CORE One 0.4 nozzle` |
 | Prusa CORE One L (HF) | `Prusa CORE One L HF 0.4 nozzle` |
-| Prusa MINI | `Prusa MINI 0.4 nozzle` |
-| Prusa MINI mit Input Shaper | `Prusa MINIIS 0.4 nozzle` |
-| Prusa MK3S / MK3S+ | `Prusa MK3S 0.4 nozzle` |
+| Prusa MINI IS (Input Shaper) | `Prusa MINIIS 0.4 nozzle` |
 | Prusa MK3.5 | `Prusa MK3.5 0.4 nozzle` |
+| Prusa MK3.9S | `Prusa MK3.9S 0.4 nozzle` |
 | Prusa MK4 | `Prusa MK4 0.4 nozzle` |
-| Prusa MK4S | `Prusa MK4S 0.4 nozzle` |
+| Voron 0 | `Voron 0.1 0.4 nozzle` |
 | Snapmaker U1 (nur am Server) | `Snapmaker U1 (0.4 nozzle)` |
 
 Speichern, dann den Server neu starten und testen:
@@ -107,7 +107,8 @@ launchctl kickstart -k gui/$(id -u)/local.print-bridge
 .venv/bin/python slicer_server.py --test
 ```
 
-Der Test slict für jeden Drucker einen Würfel und sendet nichts. Bei jedem Drucker soll **OK** stehen.
+Der Test slict für jeden Drucker aus `config.toml` einen Würfel und sendet nichts. Bei jedem soll **OK** stehen.
+Hast du dort keinen Drucker eingetragen, bleibt die Liste leer.
 
 ## 5. Zertifikat am Handy installieren
 
@@ -127,11 +128,16 @@ Damit Chrome dem Server vertraut, braucht das Handy einmal das Zertifikat.
 
 ## 6. In der App verbinden
 
-1. Modell öffnen → **Slicen** → **⚙ Verbindung**
+1. **⚙ Einstellungen** → **Orca-Server** antippen
 2. Adresse (`https://<IP des Macs>:8443`) und Schlüssel eingeben → **Verbinden**
-3. Fragt Chrome nach dem Zugriff auf Geräte im lokalen Netzwerk: **Zulassen**
+3. Fragt Chrome nach dem Zugriff auf Geräte im lokalen Netzwerk: **Zulassen**. Der Punkt wird grün.
+4. Unter **Drucker** auf **+ Hinzufügen** tippen: Modell und IP-Adresse eingeben, bei Prusa auch das
+   Passwort von PrusaLink (am Drucker unter Einstellungen → Netzwerk → PrusaLink, Benutzer `maker`)
+5. **Testen**, dann **Speichern**
 
-Der Punkt neben „Orca-Server“ wird grün.
+Die Angaben zu den Druckern bleiben auf dem Handy. Sie gehen nur an deinen Mac, und der speichert sie nicht.
+Klipper-Drucker brauchen in der `printer.cfg` die Makros `PRINT_START` und `PRINT_END`. Fehlt `PRINT_START`,
+startet der Server keinen Druck.
 
 ## Damit es dauerhaft läuft
 
@@ -149,9 +155,9 @@ Der Punkt neben „Orca-Server“ wird grün.
 | „Orca-Server nicht erreichbar“ | Mac an? Handy im selben WLAN oder VPN an? Zertifikat installiert (Schritt 5, Punkt 4)? |
 | „Falscher Schlüssel“ | Schlüssel aus `config.toml` (Zeile `token`) neu eingeben |
 | „Druckerprofil … nicht gefunden“ | `profile_dirs` fehlt, oder `machine` ist nicht genau wie in Orca geschrieben |
-| „Drucker nicht erreichbar“ | Drucker an? Stimmt `host`? |
+| Drucker „nicht erreichbar“ | Drucker an? Stimmt die IP-Adresse in der App oder `host` in der `config.toml`? |
 | Senden an einen Prusa klappt nicht | Steckt ein USB-Stick im Drucker? Stimmt das Passwort von PrusaLink? |
-| Dein Drucker fehlt in der App | Server nach dem Ändern der `config.toml` neu gestartet? |
+| Drucker aus der `config.toml` fehlt in der App | Server nach dem Ändern neu gestartet? |
 
 ## Nützliche Befehle
 

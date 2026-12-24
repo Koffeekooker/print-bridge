@@ -7,17 +7,19 @@ settings, with two buttons at the bottom:
 
 - **Slice here:** the phone slices by itself with the **Mini-Slicer** (OrcaSlicer 2.5.3 as
   WebAssembly, folder [`slicer/`](slicer/README.md)), also offline. Printers: Prusa CORE One,
-  CORE One L HF, MINI, MINI IS, MK3S/MK3S+, MK3.5, MK4 and MK4S, each with a 0.4 mm nozzle.
+  CORE One L HF, MINI IS, MK3.5, MK3.9S, MK4 and Voron 0, each with a 0.4 mm nozzle.
 - **Slice on the server:** the **Orca server** (a small service on your own Mac, folder
   [`server/`](server/README.md), [Anleitung auf Deutsch](server/README.de.md)) slices with **OrcaSlicer** and the same settings; this also
   covers printers that only the server knows (`config.toml`, e.g. the Snapmaker U1).
 
-Both ways end in the same result card: preview, download the G-code, send it to the printer
-(through the Orca server).
+Both ways end in the same result: preview, save the G-code, print. Printers are set up in the app's
+settings (PrusaLink or Klipper/Moonraker). Status and printing go through the Orca server, because a
+browser page may not talk to PrusaLink itself (it sends no CORS headers). The app shows whether a printer
+is ready, printing (% and time left), finished or has an error, and asks before it starts a print.
 
 ```
 Phone (Print Bridge)  ──HTTPS, home network/WireGuard──▶  Orca server (Mac: service + OrcaSlicer CLI)
-                                                           ├─ PrusaLink ─▶ CORE One, MINI
+                                                           ├─ PrusaLink ─▶ CORE One, MINI IS …
                                                            └─ Moonraker ─▶ Snapmaker U1, Voron 0
 ```
 

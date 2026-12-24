@@ -17,7 +17,8 @@ orca_app = "/Applications/OrcaSlicer.app"
 allowed_origins = ["https://koffeekooker.github.io"]
 
 # ---------------------------------------------------------------------
-#  Printers
+#  Printers: OPTIONAL. Printers the phone can slice for are set up in the app (settings).
+#  A block here is needed for others, e.g. the Snapmaker U1. Delete the examples you do not need.
 #  machine  = name of the printer profile exactly as in Orca
 #  upload   = "prusalink" (Prusa), "moonraker" (Klipper) or "none"
 #  host     = address of the printer in the home network
@@ -53,14 +54,13 @@ password = "PRUSALINK-PASSWORD"
 default_filament = "Generic PETG @Prusa CORE One"
 
 [[printer]]
-id       = "mini"
-name     = "Prusa MINI"
-# MINI with input-shaper firmware: "Prusa MINIIS 0.4 nozzle"
-machine  = "Prusa MINI 0.4 nozzle"
+id       = "miniis"
+name     = "Prusa MINI IS"
+machine  = "Prusa MINIIS 0.4 nozzle"
 upload   = "prusalink"
 host     = "192.168.178.XX"
 password = "PRUSALINK-PASSWORD"
-default_filament = "Generic PETG @Prusa"
+default_filament = "Generic PETG @Prusa MINIIS"
 
 # Voron 0: enter it only when the Orca profile matches your printer.cfg
 # (check the start G-code / PRINT_START macro!)

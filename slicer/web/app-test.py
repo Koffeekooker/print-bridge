@@ -55,6 +55,14 @@ def static_server(port):
 
 class PrusaLink(http.server.BaseHTTPRequestHandler):
     received = []
+    status = {'printer': {'state': 'IDLE'}}
+
+    def do_GET(self):
+        data = json.dumps(PrusaLink.status).encode() if self.path == '/api/v1/status' else b''
+        self.send_response(200 if data else 204)
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def do_PUT(self):
         data = self.rfile.read(int(self.headers['Content-Length']))
@@ -90,13 +98,14 @@ host = "127.0.0.1:{mock_port}"
 api_key = "APPTEST"
 
 [[printer]]
-id = "mini"
-name = "Prusa MINI"
-machine = "Prusa MINI 0.4 nozzle"
+id = "miniis"
+name = "Prusa MINI IS"
+machine = "Prusa MINIIS 0.4 nozzle"
 upload = "none"
 ''')
     proc = subprocess.Popen([sys.executable, str(REPO / 'server' / 'slicer_server.py'), '--config', str(cfg)],
-                            stdout=open(tmp / 'service.log', 'w'), stderr=subprocess.STDOUT)
+                            stdout=open(tmp / 'service.log', 'w'), stderr=subprocess.STDOUT,
+                            env={**os.environ, 'PRINT_BRIDGE_TEST_LOOPBACK': '1'})      # the stand-in printer runs on 127.0.0.1
     for _ in range(50):
         try:
             socket.create_connection(('127.0.0.1', port), 0.2).close()
@@ -143,17 +152,24 @@ async def main():
 
             async def open_print():
                 await page.click('#bPrint')
+                await page.wait_for_selector('#lsSlice, #lsAgain', state='attached', timeout=20000)
+                await page.wait_for_timeout(300)
+                if await page.is_visible('#lsAgain'):            # an earlier result is still shown
+                    await page.click('#lsAgain')
                 await page.wait_for_selector('#lsSlice', state='visible', timeout=20000)
 
 
             async def slice_here():
+                if await page.is_visible('#lsResult'):
+                    await page.click('#lsAgain')
                 await page.click('#lsSlice')
                 try:
                     await page.wait_for_selector('#lsResult', state='visible', timeout=240000)
                 except Exception:
                     print('Slicen ohne Ergebnis. Menü:', (await page.inner_text('#printLocal'))[-600:].replace('\n', ' | '), '| Konsole:', errors[:5])
                     raise
-                return await page.inner_text('#lsResTable')
+                await page.evaluate("document.getElementById('lsDetails').open = true")
+                return await page.inner_text('#lsResTable') + '\n' + await page.inner_text('#lsSum')
 
             # 1. service worker: slicer cached, page isolated after the first reload
             await page.goto(url)
@@ -182,14 +198,14 @@ async def main():
             await open_print()
             await page.wait_for_timeout(1000)                # printers of the Mac arrive in the background
             procs = await page.eval_on_selector_all('#lsProc option', 'o => o.map(x => x.textContent)')
-            pats = await page.eval_on_selector_all('[data-lspat]', 'b => b.map(x => x.dataset.lspat + (x.querySelector("svg") ? "+Bild" : ""))')
+            pats = await page.eval_on_selector_all('#lsPat option', 'o => o.map(x => x.value)') + [await page.locator('#lsPatIc svg').count()]
             brims = await page.eval_on_selector_all('[data-lsbrim]', 'b => b.map(x => x.textContent)')
             gap_hidden = not await page.is_visible('#lsGapRow')
             await page.click('[data-lsbrim="3"]')
             gap_shown = await page.is_visible('#lsGapRow')
             await page.click('[data-lsbrim="0"]')
             check(procs == ['0.10mm FAST DETAIL', '0.15mm STRUCTURAL', '0.15mm SPEED', '0.20mm STRUCTURAL', '0.20mm SPEED']
-                  and pats == ['crosshatch+Bild', 'gyroid+Bild', 'adaptivecubic+Bild'] and brims == ['Aus', '3 mm', '5 mm', '10 mm']
+                  and pats == ['crosshatch', 'gyroid', 'adaptivecubic', 1] and brims == ['Aus', '3', '5', '10 mm']
                   and gap_hidden and gap_shown, 'Einstellungen 1.1 (Profile, Muster mit Bild, Brim mit Abstand)',
                   f'{procs} {pats} {brims} Abstand {gap_hidden}/{gap_shown}')
             # bed temperature: shown from the filament profile, typed in, back to the profile
@@ -223,12 +239,21 @@ async def main():
             prn = '; printer_settings_id = Prusa CORE One L HF 0.4 nozzle' in gl
             check(same and prn, 'CORE One L HF: gleiche Bewegungen wie OrcaSlicer 2.5.3',
                   f'{gfile.name}, Bewegungen gleich {same}, Druckerprofil {prn}')
-            hint = await page.inner_text('#lsSendHint')
-            check('nicht in der Server-Konfiguration' in hint and not await page.is_visible('#lsSend')
-                  and await page.is_disabled('#lsMac'), 'CORE One L HF ohne Mac-Eintrag: nur Herunterladen, Am Server slicen gesperrt', hint)
-            # block 5: MINI is now one of the slicer's own printers (and in the Mac test config, so not "nur Server")
+            await page.click('#lsSend')                       # no such printer yet: offers to set one up
+            offer = await page.evaluate("[...document.querySelectorAll('#dlgButtons button')].map(b => b.dataset.id).join()")
+            await page.click('#dlgButtons [data-id="cancel"]')
+            await page.click('#lsAgain')
+            await page.click('#lsMac')                        # the server slices it although config.toml does not name it
+            await page.wait_for_selector('#lsResult', state='visible', timeout=600000)
+            async with page.expect_download() as d:
+                await page.click('#lsDownload')
+            gfile = tmp / ('l-mac-' + (await d.value).suggested_filename)
+            await (await d.value).save_as(gfile)
+            check(offer == 'cancel,add' and moves(gfile.read_text()) == moves(gl),
+                  'CORE One L HF fehlt in config.toml: Am Server slicen geht (gleiche Bewegungen), Drucken bietet Einrichten an', offer)
+            # block 5: MINI IS is one of the slicer's own printers (and in the Mac test config, so not "nur Server")
             choices = await page.eval_on_selector_all('#lsPrn option', 'o => o.map(x => x.value)')
-            await page.select_option('#lsPrn', 'mini')
+            await page.select_option('#lsPrn', 'miniis')
             await page.wait_for_timeout(300)
             table = await slice_here()
             async with page.expect_download() as d:
@@ -236,15 +261,33 @@ async def main():
             gfile = tmp / (await d.value).suggested_filename
             await (await d.value).save_as(gfile)
             gm = gfile.read_text()
-            ref_m = sorted((TESTS / 'reference' / 'cube20-mini').glob('*.gcode'))
+            ref_m = sorted((TESTS / 'reference' / 'cube20-miniis').glob('*.gcode'))
             same = bool(ref_m) and moves(ref_m[0].read_text()) == moves(gm)
-            prn = '; printer_settings_id = Prusa MINI 0.4 nozzle' in gm
+            prn = '; printer_settings_id = Prusa MINIIS 0.4 nozzle' in gm
             thumbs = re.findall(r'^; thumbnail(?:_QOI|_PNG)? begin (\d+x\d+)', gm, re.M)
             mac_ok = not await page.is_disabled('#lsMac')
             check(same and prn and thumbs == ['16x16', '220x124', '200x240', '640x480'] and mac_ok
-                  and len([c for c in choices if not c.startswith('mac:')]) == 8 and 'mac:mini' not in choices,
-                  'MINI: eigener Drucker, gleiche Bewegungen wie OrcaSlicer 2.5.3, Vorschaubilder des MINI, Am Server slicen möglich',
+                  and len([c for c in choices if not c.startswith('mac:')]) == 7 and 'mac:miniis' not in choices,
+                  'MINI IS: eigener Drucker, gleiche Bewegungen wie OrcaSlicer 2.5.3, Vorschaubilder des MINI, Am Server slicen möglich',
                   f'{gfile.name}, Bewegungen gleich {same}, Druckerprofil {prn}, Bilder {thumbs}, Mac {mac_ok}, Liste {choices}')
+            # version 26: MK3.9S (own profile derived from the MK4S) and Voron 0, here and on the server
+            async def gcode_of(button):
+                if await page.is_visible('#lsResult'):
+                    await page.click('#lsAgain')
+                await page.click(button)
+                await page.wait_for_selector('#lsResult', state='visible', timeout=600000)
+                async with page.expect_download() as d:
+                    await page.click('#lsDownload')
+                f = tmp / f'{time.time()}.gcode'
+                await (await d.value).save_as(f)
+                return f.read_text()
+            for key, preset, must in (('mk39s', 'Prusa MK3.9S 0.4 nozzle', 'M862.3 P "MK3.9S"'), ('voron0', 'Voron 0.1 0.4 nozzle', 'PRINT_START EXTRUDER=')):
+                await page.select_option('#lsPrn', key)
+                await page.wait_for_timeout(300)
+                a, b = await gcode_of('#lsSlice'), await gcode_of('#lsMac')
+                ok = [must in g and f'; printer_settings_id = {preset}' in g for g in (a, b)]
+                check(all(ok) and moves(a) == moves(b), f'{preset}: hier und am Server gleiche Bewegungen, richtiges Druckerprofil',
+                      f'{ok}, {len(moves(a))} / {len(moves(b))} Zeilen, gleich {moves(a) == moves(b)}')
             await page.select_option('#lsPrn', 'coreone')
             await page.click('#bPrint')                       # close the print sheet
             await page.wait_for_timeout(300)
@@ -281,6 +324,7 @@ async def main():
                 await page.click('#lsDownload')
             gn_here = tmp / ('noz-here-' + (await d.value).suggested_filename)
             await (await d.value).save_as(gn_here)
+            await page.click('#lsAgain')
             await page.click('#lsMac')
             await page.wait_for_selector('#lsResult', state='visible', timeout=600000)
             async with page.expect_download() as d:
@@ -349,37 +393,80 @@ async def main():
                 await page.set_viewport_size({'width': w, 'height': 900})
                 await page.wait_for_timeout(300)
                 await page.click('[data-lsbrim="3"]')                # shows the "Abstand" row too
-                rows[w] = await page.evaluate("""() => [...document.querySelectorAll('#printLocal .row.one')].filter(r => r.offsetParent).map(r => {
-                    const k = [...r.children].filter(c => c.offsetParent); const tops = k.map(c => { const b = c.getBoundingClientRect(); return b.top + b.height / 2; });
-                    const rr = r.getBoundingClientRect(), last = k[k.length - 1].getBoundingClientRect();
-                    return { id: r.id || r.firstElementChild.textContent.trim(), same: Math.max(...tops) - Math.min(...tops) < 3, inside: last.right <= rr.right + 1 && r.scrollWidth <= r.clientWidth + 1,
-                             d: [Math.round(Math.max(...tops) - Math.min(...tops)), Math.round(last.right - rr.right), r.scrollWidth - r.clientWidth] } })""")
+                rows[w] = await page.evaluate("""() => {
+                    const g = document.querySelector('#printLocal .ng'), bad = [];
+                    for (const e of g.querySelectorAll('.seg, .lsF, .lsS')) if (e.offsetParent) {
+                      const k = [...e.children].filter(c => c.offsetParent).map(c => c.getBoundingClientRect()), r = e.getBoundingClientRect();
+                      const mid = k.map(b => b.top + b.height / 2);
+                      if (Math.max(...mid) - Math.min(...mid) > 3 || r.right > innerWidth - 10 || k.some(b => b.right > r.right + 1)) bad.push(e.textContent.trim().slice(0, 30));
+                    }
+                    return { n: g.children.length, bad, clipped: [...g.querySelectorAll('.seg .chip')].filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent) }; }""")
                 await page.click('[data-lsbrim="0"]')
-            bad_rows = {w: [(r['id'], r['d']) for r in rs if not (r['same'] and r['inside'])] for w, rs in rows.items()}
-            check(all(not b for b in bad_rows.values()) and all(len(rs) >= 8 for rs in rows.values()),
-                  'Auswahlknöpfe im Menü „Slicen“ stehen auf einer Zeile (412 und 360 px Breite)', bad_rows)
+            check(all(r['n'] >= 18 and not r['bad'] and not r['clipped'] for r in rows.values()),
+                  'Menü „Slicen“: jede Zeile einzeilig und vollständig (412 und 360 px Breite)', rows)
             await page.set_viewport_size({'width': 412, 'height': 900})
             # status of the Mac service: green / red / grey
-            dot = lambda sel='#printBody': page.get_attribute(sel + ' .macStat', 'data-state')
-            await page.wait_for_function("document.querySelector('#printBody .macStat').dataset.state === 'ok'", timeout=10000)
-            st_ok = await dot()
+            async def server_state(want):
+                await page.click('#btnSettings')
+                await page.wait_for_function(f"document.querySelector('#srvRow .macTxt').parentElement.dataset.state === '{want}'", timeout=10000)
+                text = await page.inner_text('#srvRow')
+                await page.click('#btnSettings'); await page.wait_for_timeout(300)
+                return text.split(chr(10))[0]
             await page.click('#bPrint'); await page.wait_for_timeout(300)
-            await page.evaluate("localStorage.setItem('printbridge.slicer', JSON.stringify({url: 'http://127.0.0.1:9', token: 'x', last: {}, where: 'local'}))")
+            txt_ok = await server_state('ok')
+            await page.evaluate("localStorage.setItem('printbridge.slicer', JSON.stringify({url: 'http://127.0.0.1:9', token: 'x'}))")
             await page.reload(); await page.wait_for_timeout(1500)
-            await load_model(); await open_print()
-            await page.wait_for_function("document.querySelector('#printBody .macStat').dataset.state === 'down'", timeout=10000)
-            st_down, txt_down = await dot(), await page.inner_text('#printBody .macStat')
+            await load_model()
+            txt_down = await server_state('down')
             del errors[:]                                            # (Chrome refuses port 9: that error belongs to this check)
-            await page.click('#bPrint'); await page.wait_for_timeout(300)
-            await page.evaluate("localStorage.setItem('printbridge.slicer', JSON.stringify({url: '', token: '', last: {}, where: 'local'}))")
+            await page.evaluate("localStorage.setItem('printbridge.slicer', JSON.stringify({url: '', token: ''}))")
             await page.reload(); await page.wait_for_timeout(1500)
-            await load_model(); await open_print()
-            st_none, txt_none = await dot('#printSetup'), await page.inner_text('#printSetup .macStat')
-            check((st_ok, st_down, st_none) == ('ok', 'down', 'none') and 'nicht erreichbar' in txt_down and 'nicht eingerichtet' in txt_none,
-                  'Orca-Server-Anzeige: grün verbunden, rot nicht erreichbar, grau nicht eingerichtet (mit Text)', f'{st_ok} / {st_down} "{txt_down}" / {st_none} "{txt_none}"')
+            await load_model()
+            txt_none = await server_state('none')
+            check('verbunden' in txt_ok and 'nicht erreichbar' in txt_down and 'nicht eingerichtet' in txt_none,
+                  'Einstellungen: Orca-Server verbunden, nicht erreichbar, nicht eingerichtet', f'{txt_ok} / {txt_down} / {txt_none}')
             await page.evaluate(f"localStorage.setItem('printbridge.slicer', JSON.stringify({{url: '{service_url}', token: 'apptest', last: {{}}, where: 'local'}}))")
             await page.reload(); await page.wait_for_timeout(1500)
             await load_model()
+
+            # printers: set one up in the app, status, print only after the question about the bed
+            await page.click('#btnSettings')
+            await page.click('#prAdd')
+            await page.wait_for_selector('#sheetPrinter.open')
+            await page.select_option('#prModel', 'Prusa CORE One 0.4 nozzle')
+            await page.fill('#prName', 'Testdrucker')
+            await page.fill('#prHost', f'127.0.0.1:{mock_port}')
+            await page.fill('#prPass', 'geheim')
+            await page.click('#prTest')
+            await page.wait_for_function("document.getElementById('prMsg').textContent.startsWith('Verbunden')", timeout=10000)
+            await page.click('#prSave')
+            await page.wait_for_function("document.querySelector('#prList .pDot')?.dataset.s === 'idle'", timeout=10000)
+            await page.click('#btnSettings'); await page.wait_for_timeout(300)
+            await open_print()
+            await page.wait_for_function("document.getElementById('lsStat').textContent.includes('bereit')", timeout=15000)
+            await slice_here()
+            await page.click('#lsSend')
+            await page.click('#dlgButtons [data-id="cancel"]')
+            await page.wait_for_timeout(500)
+            none_sent = not PrusaLink.received
+            await page.click('#lsSend')
+            await page.click('#dlgButtons [data-id="print"]')
+            for _ in range(40):
+                if PrusaLink.received:
+                    break
+                await asyncio.sleep(0.25)
+            got = PrusaLink.received[-1] if PrusaLink.received else {}
+            PrusaLink.status = {'printer': {'state': 'PRINTING'}, 'job': {'id': 1, 'progress': 42.0, 'time_remaining': 4320}}
+            await page.wait_for_function("document.getElementById('lsStat').textContent.includes('42')", timeout=20000)
+            pill = await page.inner_text('#prPill')
+            await page.click('#lsSend')
+            busy_ids = await page.evaluate("[...document.querySelectorAll('#dlgButtons button')].map(b => b.dataset.id).join()")
+            await page.click('#dlgButtons [data-id="cancel"]')
+            check(none_sent and got.get('print') == '?1' and got.get('bytes', 0) > 10000 and len(PrusaLink.received) == 1
+                  and 'Testdrucker · 42 % · noch 1 h 12 min' in pill and busy_ids == 'cancel,send',
+                  'Drucker in der App: Status, Drucken nur nach Rückfrage, kein Druckstart während eines Drucks', f'{none_sent} {got} "{pill}" {busy_ids}')
+            PrusaLink.status = {'printer': {'state': 'IDLE'}}
+            await page.click('#bPrint'); await page.wait_for_timeout(300)
 
             # coordinate system in the viewer: X, Y, Z at the bed's origin, size follows the bed
             def axes_js(): return """() => { const v = window.__stlviewer, out = {};

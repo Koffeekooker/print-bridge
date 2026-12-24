@@ -103,6 +103,10 @@ minislicer --printer "Prusa CORE One 0.4 nozzle.json" --process "0.20mm STRUCTUR
            -o out.gcode model.stl
 ```
 
+Printers that Orca 2.5.3 lacks are in `profiles/extra/<vendor>/machine/`. So far that is the MK3.9S: in Prusa's own
+profiles it equals the MK4S except for the model check in the start G-code, so it inherits from Orca's MK4S. The Orca
+server reads the same folder. The Voron 0 uses Orca's Voron profiles (start macros `PRINT_START` / `PRINT_END`).
+
 The profile files are Orca's system profiles (`resources/profiles/Prusa/...`); their inheritance is resolved from the
 profile folder next to them, exactly as in Orca. `--set` corresponds to one setting on Orca's command line.
 Further switches: `--threads N` (runs in a TBB arena of that size), `--loglevel N`,
