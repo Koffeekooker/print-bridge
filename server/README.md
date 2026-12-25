@@ -108,6 +108,10 @@ removes settings the app sends itself, because settings stored at an object win 
 layout if it fits. The U1 reports what is loaded (`print_task_config`, in `/api/status` as `heads`); before a print starts the
 server compares that with the G-code and refuses empty heads or another material. Test with the real Orca: `python test_multicolor.py`.
 
+**Copies** (since 1.8): the field `copies` (1 to 99, missing = 1). Over 1, `model` is a 3MF: the one with colours, whose objects are
+copied by `multicolor.py`, else one with the copies already in it, built by the app (`copies3mf` in `src/prepare-3mf.js`; the phone slices
+the same file). Orca arranges the copies; `features` contains `copies`.
+
 **Slice here** (Mini-Slicer on the phone): to send, the app posts the finished G-code to
 `POST /api/gcode`; the service checks that it was sliced for this printer's profile
 (`printer_settings_id` in the G-code), stores it as a job and uploads it as usual.

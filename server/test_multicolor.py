@@ -56,12 +56,55 @@ class Up:
 SETS = ["wall_loops=3", "brim_type=no_brim", "enable_support=0", "sparse_infill_density=15%"]
 
 
-async def cut(data, name, info, multi, sets=SETS):
+async def cut(data, name, info, multi, sets=SETS, copies=""):
     """-> (result, G-code text)"""
     r = await S.slice_model(model=Up(data), printer="", process=info["default_process"], filament=info["default_filament"], supports="profile",
                             brim="profile", infill="", walls="", name=name, sets=json.dumps(sets), thumbs=None, thumb_sizes="",
-                            machine=info["machine"], multi=json.dumps(multi))
+                            machine=info["machine"], multi=json.dumps(multi) if multi else "", copies=copies)
     return r, S.job_file(r["job"])[0].read_text(errors="replace")
+
+
+def marks(g):
+    """number of copies Orca labels in the G-code"""
+    return len(set(re.findall(r"^; printing object (.+)$", g, re.M)))
+
+
+async def refused(data, name, info, multi, copies):
+    try:
+        await cut(data, name, info, multi, copies=copies)
+    except S.HTTPException as e:
+        return e.status_code, e.detail
+    return 200, ""
+
+
+async def copy_tests(u1, two, heads):
+    """the field "copies" (1.8)"""
+    multi = {"heads": heads, "map": {"1": 3, "2": 2}, "tower": True}
+    res, one = await cut(two, "Test.3mf", u1, multi)
+    res, same = await cut(two, "Test.3mf", u1, multi, copies="1")
+    ck(moves(one) == moves(same) and marks(one) == 1, "Anzahl 1 wie ohne das Feld")
+    res, g = await cut(two, "Test.3mf", u1, multi, copies="4")
+    ck(marks(g) == 4 and "rearranged" not in res, "3MF mit Farben, Anzahl 4: vier Teile", f"{marks(g)} {res}")
+    res, g = await cut(two, "Test.3mf", u1, {**multi, "rotation": [0.7071068, 0, 0, 0.7071068]}, copies="3")
+    ck(marks(g) == 3, "3MF mit Farben, gedreht, Anzahl 3", marks(g))
+    with tempfile.TemporaryDirectory() as d:
+        src, dst = Path(d) / "a.3mf", Path(d) / "b.3mf"
+        make_3mf(src, items=((100, 135), (170, 135)))
+        done = M.prepare(src, dst, {1: 1, 2: 2}, set(), None, (0, 0, 270, 270), 3)
+        with zipfile.ZipFile(dst) as z:
+            n = z.read(M.MAIN).count(b"<item ")
+        ck(n == 6 and done["copies"] == 2 and not done["keep_layout"], "zwei Teile mal 3 sind 6, neu angeordnet", f"{n} {done}")
+    for bad_count in ("0", "100", "-1", "2.5", "x"):
+        code, _ = await refused(two, "Test.3mf", u1, multi, bad_count)
+        ck(code == 400, f"Anzahl {bad_count} abgelehnt", code)
+    with tempfile.TemporaryDirectory() as d:
+        make_3mf(Path(d) / "four.3mf", items=((100, 100), (130, 100), (160, 100), (190, 100)))
+        four = (Path(d) / "four.3mf").read_bytes()
+    code, why = await refused(four, "Test.3mf", u1, multi, "99")
+    ck(code == 422 and why == S.TOO_MANY, "4 × 99 Teile passen nicht auf die Platte", f"{code} {why}")
+    stl = b"\0" * 80 + b"\0\0\0\0"
+    code, _ = await refused(stl, "a.stl", u1, None, "2")
+    ck(code == 400, "Kopien ohne Farben: STL statt 3MF abgelehnt", code)
 
 
 def tools_by_z(g):
@@ -125,6 +168,7 @@ async def main():
     ck("; wall_loops = 3" in g and "; enable_support = 0" in g and "; printer_settings_id = Snapmaker U1 (0.4 nozzle)" in g and ";TYPE:Support" not in g,
        "Menü schlägt die Einstellungen der Datei (Wände, Stützen, Drucker)")
     heads4 = heads[:3] + [H(petg, "#00AA00")]
+    await copy_tests(u1, two, heads)
 
     def recolour(p, colour):       # paint the upper box with colour 1
         make_3mf(p, paint=colour); return p.read_bytes()

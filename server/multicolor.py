@@ -181,9 +181,9 @@ def _footprint(z: zipfile.ZipFile, root) -> tuple | None:
 
 
 def prepare(src: Path, dst: Path, mapping: dict[int, int], own_keys: set[str],
-            rotation: list[float] | None = None, bed: tuple | None = None) -> dict:
+            rotation: list[float] | None = None, bed: tuple | None = None, copies: int = 1) -> dict:
     """Writes the changed copy. mapping: colour of the file -> head; own_keys: settings the app sends
-    itself; bed: (x0, y0, x1, y1). -> {"heads": used heads, "keep_layout": bool, "copies": objects on the plate}
+    itself; bed: (x0, y0, x1, y1); copies: how often every object is printed. -> {"heads": used heads, "keep_layout": bool, "copies": objects on the plate}
     keep_layout: several objects that fit on the bed as they lie, so do not arrange them again."""
     used: set[int] = set()
 
@@ -239,9 +239,13 @@ def prepare(src: Path, dst: Path, mapping: dict[int, int], own_keys: set[str],
             new = " ".join(f"{v:.9g}" for v in rotate_transform(parse_transform(t[1].decode() if t else None), r)).encode()
             return m[0][:t.start(1)] + new + m[0][t.end(1):] if t else m[0][:5] + b' transform="' + new + b'"' + m[0][5:]
         main = re.sub(rb"<item\b[^>]*>", turn, main)      # as text: ElementTree would rename the namespaces
-    elif len(items) > 1 and bed:
+    elif copies == 1 and len(items) > 1 and bed:
         f = _footprint(z, root)
         keep = bool(f) and f[0] >= bed[0] and f[1] >= bed[1] and f[2] <= bed[2] and f[3] <= bed[3]
+
+    if copies > 1:          # every printable object n times; Orca arranges them
+        main = re.sub(rb"<item\b[^>]*?(?:/>|>.*?</item>)",
+                      lambda m: m[0] if b'printable="0"' in m[0] else m[0] * copies, main, flags=re.S)
 
     cache: dict[bytes, bytes] = {}
 

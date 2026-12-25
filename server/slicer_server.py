@@ -29,6 +29,7 @@ import sys
 import time
 import tomllib
 import uuid
+import zipfile
 from pathlib import Path
 
 import uvicorn
@@ -43,7 +44,7 @@ import printers
 import thumbnails
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.7"
+VERSION = "1.8"
 
 # ======================================================================
 #  Configuration
@@ -311,7 +312,7 @@ async def root():
 @app.get("/api/info")
 async def info():
     # features: what an app may use (older servers lack the key)
-    return {"version": VERSION, "features": ["status", "connection", "machine", "multi", "support_part", "support_gap0"],
+    return {"version": VERSION, "features": ["status", "connection", "machine", "multi", "support_part", "support_gap0", "copies"],
             "printers": PRINTER_INFO, "multi": MULTI_INFO}
 
 
@@ -529,6 +530,18 @@ def multi_sets(heads: dict) -> tuple[dict, set]:
     return sets, set(sets) if heads["part"] else set()
 
 
+MAX_COPIES = 99
+
+
+def parse_copies(text: str) -> int:
+    """the field "copies" (since 1.8); missing = 1"""
+    if not text.strip():
+        return 1
+    if not re.fullmatch(r"\d{1,3}", text.strip()) or not 1 <= int(text) <= MAX_COPIES:
+        raise HTTPException(400, f"copies: Zahl von 1 bis {MAX_COPIES} erwartet")
+    return int(text)
+
+
 PATH_CONFLICT = (155, -101)        # CLI_GCODE_PATH_CONFLICTS (-101, as an exit code 155): part and tower collide
 
 PARTLY_INSIDE = (204, -52)         # CLI_OBJECTS_PARTLY_INSIDE
@@ -562,12 +575,16 @@ async def slice_model(
     thumb_sizes: str = Form(""),
     machine: str = Form(""),
     multi: str = Form(""),
+    copies: str = Form(""),
 ):
     """Slice with Orca on the Mac, for a printer of config.toml ("printer") or for any printer
     profile Orca has ("machine"). The app sends the same Orca settings as for the
     Mini-Slicer in "sets" (JSON list of key=value); supports/brim/infill/walls are the
-    older form fields and still work. "multi" (printers with several heads): see parse_multi."""
+    older form fields and still work. "multi" (printers with several heads): see parse_multi.
+    "copies" over 1: "model" is a 3MF - the one with colours, whose objects are copied here, else one
+    made by the app with the copies already in it (the same file the phone slices)."""
     p = printer_cfg(printer) if printer else {"id": "", "machine": machine}
+    count = parse_copies(copies)
     proc_sets, fil_sets = parse_sets(sets)
     try:
         pictures = thumbnails.parse_upload(await thumbs.read(), thumb_sizes) if thumbs else []
@@ -594,7 +611,8 @@ async def slice_model(
     # phone's file name, as the Mini-Slicer does, so both ways give the same G-code
     stem = re.sub(r'[\\/:\x00-\x1f]+', '_', Path(name).stem).strip(' .') or "model"
     colours = bool(heads and heads["map"])          # a 3MF with colours, else an STL
-    model_path = work / f"{stem[:80]}{'.3mf' if colours else '.stl'}"
+    is_3mf = colours or count > 1
+    model_path = work / f"{stem[:80]}{'.3mf' if is_3mf else '.stl'}"
     with open(model_path, "wb") as f:
         shutil.copyfileobj(model.file, f)
     arrange = True
@@ -602,11 +620,13 @@ async def slice_model(
         original = model_path.rename(work / "original.3mf")
         try:
             done = await asyncio.to_thread(multicolor.prepare, original, model_path, heads["map"],
-                                           PROCESS_SET_KEYS | own_keys, heads["rotation"], bed_range(merged_machine))
+                                           PROCESS_SET_KEYS | own_keys, heads["rotation"], bed_range(merged_machine), count)
         except multicolor.ModelError as e:
             raise HTTPException(400, str(e))
         original.unlink()
         arrange = not done["keep_layout"]
+    elif is_3mf and not zipfile.is_zipfile(model_path):
+        raise HTTPException(400, "Bei mehreren Kopien wird eine 3MF erwartet")
 
     process_file = process_with_overrides(
         process, {"supports": supports, "brim": brim, "infill": infill, "walls": walls}, work, proc_sets)
@@ -628,7 +648,7 @@ async def slice_model(
         "--load-filaments", filament_file,
         *(["--filament-colour", ";".join(heads["colours"])] if heads else []),
         *(["--ensure-on-bed"] if colours else []),
-        *(["--load-filament-ids", str(heads["head"])] if heads and not colours else []),
+        *(["--load-filament-ids", str(heads["head"])] if heads and not is_3mf else []),   # in a 3MF: at the object
         str(model_path),
     ]
     (work / "command.txt").write_text(" ".join(f'"{c}"' if " " in c else c for c in cmd))
@@ -648,7 +668,7 @@ async def slice_model(
         tail = "\n".join(l for l in log_text.splitlines() if l.strip())[-1500:]
         if code in PATH_CONFLICT and heads and heads["tower"]:
             raise HTTPException(422, "Modell und Reinigungsturm stoßen zusammen. Bitte weniger Teile auf die Platte legen oder den Turm ausschalten.")
-        if code in PARTLY_INSIDE and arrange and colours:
+        if code in PARTLY_INSIDE and arrange and is_3mf:
             raise HTTPException(422, TOO_MANY)
         raise HTTPException(422, f"Orca-Fehler (Code {code}):\n{tail}")
 
@@ -862,7 +882,7 @@ async def self_test():
             r = await slice_model(model=FakeUpload, printer=p["id"], process=p["default_process"],
                                   filament=p["default_filament"], supports="profile", brim="profile",
                                   infill="", walls="", name="Testwuerfel",
-                                  sets="", thumbs=None, machine="", multi="")   # called directly: FastAPI fills in no defaults
+                                  sets="", thumbs=None, machine="", multi="", copies="")   # called directly: FastAPI fills in no defaults
             t = r["time_s"] or 0
             print(f"   OK: {r['file']}  {int(t // 60)} min  {r['weight_g']} g  ({r['slice_seconds']} s gerechnet)")
         except HTTPException as e:

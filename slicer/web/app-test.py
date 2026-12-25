@@ -818,6 +818,89 @@ async def main():
             check(mem_ids == 'cancel,go' and not shown, 'Speicherwarnung vor dem Slicen: Frage mit Abbrechen und Trotzdem slicen, Abbrechen slict nicht',
                   f'{mem_ids}, Ergebnis sichtbar {shown}')
 
+            # version 32: copies ("Anzahl"), the same G-code on the phone and on the server
+            def same32(a, b):
+                a, b, num = moves(a), moves(b), re.compile(r'([A-Z])(-?\d*\.?\d+)')
+                diff = [(num.findall(x), num.findall(y)) for x, y in zip(a, b) if x != y]
+                near = all([k for k, _ in x] == [k for k, _ in y] and all(abs(float(u) - float(v)) < (.000011 if k == 'E' else .0011) for (k, u), (_, v) in zip(x, y)) for x, y in diff)
+                return len(a) == len(b) and near and len(diff) <= 12 + len(a) // 20000, len(a), len(b), len(diff)
+            objects = lambda g: len(set(re.findall(r'^; printing object (.+)$', g, re.M)))
+            minutes = lambda g: re.search(r'(?:total estimated time|estimated printing time \(normal mode\))\s*[:=] ([^;\n]+)', g)[1]
+            badge = lambda: page.evaluate("(document.getElementById('lsCount')?.offsetParent && document.getElementById('lsCount').textContent) || ''")
+            async def count(v):
+                await page.fill('#lsN', str(v)); await page.press('#lsN', 'Tab'); await page.wait_for_timeout(200)
+                return await page.input_value('#lsN')
+            async def open_model(path, stem):
+                await page.set_input_files('#fileInput', str(path))
+                await page.wait_for_timeout(500)
+                if await page.is_visible('#dialog.show [data-id="discard"]'): await page.click('#dialog.show [data-id="discard"]')
+                await page.wait_for_function(f"document.getElementById('fileName').textContent.includes('{stem}')", timeout=30000)
+                if not await page.evaluate("document.getElementById('sheetPrint').classList.contains('open')"): await page.click('#bPrint')
+                await page.wait_for_selector('#lsN', timeout=20000); await page.wait_for_timeout(600)
+            await page.reload(); await page.wait_for_timeout(1500)      # 6b pretended to have little memory
+            await load_model(); await open_print()
+            await page.select_option('#lsPrn', 'coreone'); await page.wait_for_timeout(500)
+            start = (await page.input_value('#lsN'), await badge(), await page.is_disabled('[data-lsn="-1"]'))
+            one = await gcode_of('#lsSlice')
+            await page.click('#lsAgain')
+            typed = [await count(150), await count(0), await count(7), await count('x')]
+            check(start == ('1', '', True) and typed == ['99', '1', '7', '7'], 'Anzahl: Vorgabe 1, Grenzen 1 und 99, Eintippen', f'{start} {typed}')
+            await page.click('[data-lsn="-1"]')
+            orange = await page.evaluate("document.getElementById('lsN').classList.contains('on')")
+            check(await page.input_value('#lsN') == '6' and await badge() == '× 6' and orange and not await page.is_disabled('#lsLoad'),
+                  'Anzahl 6: orange, „× 6“ beim Dateinamen, Profilwerte aktiv')
+            a = await gcode_of('#lsSlice'); table = await page.evaluate("document.getElementById('lsSum').textContent")
+            b = await gcode_of('#lsMac')
+            res = same32(a, b)
+            check(res[0] and objects(a) == objects(b) == 6 and minutes(a) != minutes(one), 'CORE One, 6 Kopien: hier gesliced = Server', f'{res} {objects(a)} {objects(b)} "{table}"')
+            await page.click('#lsAgain')
+            await page.click('#lsLoad')
+            check(await page.input_value('#lsN') == '1' and await badge() == '', 'Profilwerte setzt die Anzahl auf 1')
+            back = await gcode_of('#lsSlice')
+            check(moves(back) == moves(one), 'Anzahl wieder 1: G-Code wie zuvor')
+            await page.click('#lsAgain')
+            await page.select_option('#lsPrn', 'miniis'); await page.wait_for_timeout(500)
+            await count(99)
+            msgs = []
+            for button in ('#lsSlice', '#lsMac'):
+                await page.evaluate("document.getElementById('toast').textContent = ''")
+                await page.click(button)
+                await page.wait_for_function("document.getElementById('toast').textContent.includes('Slicen fehlgeschlagen')", timeout=240000)
+                msgs.append(await page.inner_text('#toast'))
+                await page.wait_for_timeout(800)
+            check(all('passen nicht auf eine Platte' in m for m in msgs), '99 Würfel auf der MINI: Meldung, hier und am Server', msgs)
+            errors[:] = [e for e in errors if 'status of 422' not in e]      # the refusal above, as expected
+            await open_model(two, 'zweifarbig')
+            check(await page.input_value('#lsN') == '1' and await badge() == '', 'neues Modell setzt die Anzahl auf 1')
+            await page.select_option('#lsPrn', 'mac:u1')
+            await page.wait_for_selector('[data-lshead="1:3"]:not(:disabled)', timeout=20000)
+            await count(4)
+            a, b = await gcode_of('#lsSlice'), await gcode_of('#lsMac')
+            res = same32(a, b)
+            check(res[0] and objects(a) == objects(b) == 4, 'Snapmaker U1, 3MF mit zwei Farben, 4 Kopien: hier gesliced = Server', f'{res} {objects(a)} {objects(b)}')
+            await page.click('#lsAgain')
+            cut = {}
+            for w in (412, 360):
+                await page.set_viewport_size({'width': w, 'height': 900}); await page.wait_for_timeout(300)
+                cut[w] = await page.evaluate("[...document.querySelectorAll('#printLocal .chip, #lsN, #lsCount')].filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map(e => e.id || e.textContent)"
+                                             ".concat([...document.querySelectorAll('#lsN, #lsCount, [data-lsn]')].filter(e => e.getBoundingClientRect().right > innerWidth).map(e => e.id || e.textContent))")
+                if os.environ.get('SHOT'): await page.screenshot(path=os.environ['SHOT'].replace('.png', f'-count{w}.png'))
+            await page.set_viewport_size({'width': 412, 'height': 900})
+            check(cut == {412: [], 360: []}, 'Menü mit Anzahl 4: nichts abgeschnitten (412 und 360 px)', cut)
+            await open_model(MODEL, MODEL.stem)
+            await page.select_option('#lsPrn', 'coreone'); await page.wait_for_timeout(500)
+            if os.environ.get('SHOT'):
+                await count(4); await gcode_of('#lsSlice')
+                await page.screenshot(path=os.environ['SHOT'].replace('.png', '-result.png'))
+                await page.evaluate("localStorage.setItem('stlviewer.lang', 'en'); localStorage.setItem('printbridge.lang', 'en')")
+                await page.reload(); await page.wait_for_timeout(1500)
+                await load_model(); await open_print(); await count(4)
+                await page.screenshot(path=os.environ['SHOT'].replace('.png', '-en.png'))
+                await page.evaluate("localStorage.removeItem('stlviewer.lang'); localStorage.removeItem('printbridge.lang')")
+                await page.reload(); await page.wait_for_timeout(1500)
+            await load_model()
+            await open_print()
+
             # 7. offline: web server stopped, the app comes from the service worker
             web.shutdown()
             web.server_close()
