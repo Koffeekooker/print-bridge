@@ -174,7 +174,7 @@ export const PROCESS_KEYS = ['wall_loops', 'brim_type', 'brim_width', 'brim_obje
 
 /** The choices for a printer with several heads -> Orca settings, the same as multi_sets() of the server.
  *  For a 3MF its own values for these keys are dropped, too.
- *  { tower, primeVolume: mm³ or null = profile, support: head or 0, supportPart: 'all' | 'interface', supportGap0 } */
+ *  { tower, primeVolume: mm³ or null = profile, support: head or 0 = Orca's choice, supportPart: 'all' | 'interface', supportGap0 } */
 export function multiSettings({ tower, primeVolume = null, support, supportPart = 'all', supportGap0 = false }) {
   const sets = [`enable_prime_tower=${tower ? 1 : 0}`, `support_filament=${supportPart === 'interface' ? 0 : support}`, `support_interface_filament=${support}`];
   if (primeVolume !== null) sets.push(`prime_volume=${num(primeVolume)}`);

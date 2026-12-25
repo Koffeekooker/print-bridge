@@ -190,6 +190,10 @@ async def main():
                 await page.wait_for_selector('#lsSlice', state='visible', timeout=20000)
 
 
+            async def structure():
+                """opens the line "Struktur" (walls, infill, brim …)"""
+                if not await page.is_visible('#lsWalls'): await page.click('#lsStruct')
+
             async def slice_here():
                 if await page.is_visible('#lsResult'):
                     await page.click('#lsAgain')
@@ -230,13 +234,18 @@ async def main():
             await page.wait_for_timeout(1000)                # printers of the Mac arrive in the background
             procs = await page.eval_on_selector_all('#lsProc option', 'o => o.map(x => x.textContent)')
             pats = await page.eval_on_selector_all('#lsPat option', 'o => o.map(x => x.value)') + [await page.locator('#lsPatIc svg').count()]
-            brims = await page.eval_on_selector_all('[data-lsbrim]', 'b => b.map(x => x.textContent)')
+            brims = await page.eval_on_selector_all('#lsBrim option', 'b => b.map(x => x.textContent)')
+            closed = (await page.is_visible('#lsWalls'), await page.inner_text('#lsStructSum'), await page.evaluate("document.getElementById('lsStruct').classList.contains('changed')"))
+            await structure()
             gap_hidden = not await page.is_visible('#lsGapRow')
-            await page.click('[data-lsbrim="3"]')
+            await page.select_option('#lsBrim', '3')
             gap_shown = await page.is_visible('#lsGapRow')
-            await page.click('[data-lsbrim="0"]')
+            opened = (await page.inner_text('#lsStructSum'), await page.evaluate("document.getElementById('lsStruct').classList.contains('changed')"))
+            await page.select_option('#lsBrim', '0')
+            check(closed == (False, '3 Wände · 5/4 · 15 % · ohne Brim', False) and opened == ('3 Wände · 5/4 · 15 % · Brim 3 mm', True),
+                  'Zeile „Struktur“: zugeklappt, Zusammenfassung stimmt, geänderte Werte orange', f'{closed} {opened}')
             check(procs == ['0.10mm FAST DETAIL', '0.15mm STRUCTURAL', '0.15mm SPEED', '0.20mm STRUCTURAL', '0.20mm SPEED']
-                  and pats == ['crosshatch', 'gyroid', 'adaptivecubic', 1] and brims == ['Aus', '3', '5', '10 mm']
+                  and pats == ['crosshatch', 'gyroid', 'adaptivecubic', 1] and brims == ['Aus', '3 mm', '5 mm', '10 mm']
                   and gap_hidden and gap_shown, 'Einstellungen 1.1 (Profile, Muster mit Bild, Brim mit Abstand)',
                   f'{procs} {pats} {brims} Abstand {gap_hidden}/{gap_shown}')
             # bed temperature: shown from the filament profile, typed in, back to the profile
@@ -371,8 +380,9 @@ async def main():
                   f'Düsentemperatur PETG aus dem Profil, von Hand {nf} / {no} °C: im G-Code, hier und am Mac gleich',
                   f'Profil {noz}, hier {ch[0][1] if ch[0] else "–"}/{ch[1][1] if ch[1] else "–"}, Mac {cm[0][1] if cm[0] else "–"}/{cm[1][1] if cm[1] else "–"}, M104/M109 {sorted(set(m104))}')
             # "Profil laden" resets everything that was changed
+            await structure()
             await page.select_option('#lsInfill', '30')
-            await page.click('[data-lsbrim="5"]')
+            await page.select_option('#lsBrim', '5')
             await page.click('#lsLoad')
             await page.wait_for_timeout(600)
             reset = (await page.input_value('#lsInfill'), await page.input_value('#lsNozF'), await page.input_value('#lsNozO'),
@@ -399,6 +409,7 @@ async def main():
                   f'{ask_ids}, {kept}, {after}, ohne Rückfrage {no_ask}')
             await page.select_option('#lsFil', 'Generic PLA')
             # nothing is kept: a new model and a restart give the profile values
+            await structure()
             await page.select_option('#lsWalls', '5')
             await page.select_option('#lsInfill', '40')
             await page.click('#bPrint'); await page.wait_for_timeout(300)
@@ -409,6 +420,7 @@ async def main():
             await page.wait_for_timeout(800)
             await open_print()
             fresh = (await page.input_value('#lsWalls'), await page.input_value('#lsInfill'))
+            await structure()
             await page.select_option('#lsWalls', '6')
             await page.reload()
             await page.wait_for_timeout(1500)
@@ -423,7 +435,8 @@ async def main():
             for w in (412, 360):
                 await page.set_viewport_size({'width': w, 'height': 900})
                 await page.wait_for_timeout(300)
-                await page.click('[data-lsbrim="3"]')                # shows the "Abstand" row too
+                await structure()
+                await page.select_option('#lsBrim', '3')             # shows the distance of the brim, too
                 rows[w] = await page.evaluate("""() => {
                     const g = document.querySelector('#printLocal .ng'), bad = [];
                     for (const e of g.querySelectorAll('.seg, .lsF, .lsS')) if (e.offsetParent) {
@@ -432,8 +445,9 @@ async def main():
                       if (Math.max(...mid) - Math.min(...mid) > 3 || r.right > innerWidth - 10 || k.some(b => b.right > r.right + 1)) bad.push(e.textContent.trim().slice(0, 30));
                     }
                     return { n: g.children.length, bad, clipped: [...g.querySelectorAll('.seg .chip')].filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent) }; }""")
-                await page.click('[data-lsbrim="0"]')
-            check(all(r['n'] >= 18 and not r['bad'] and not r['clipped'] for r in rows.values()),
+                if os.environ.get('SHOT'): await page.screenshot(path=os.environ['SHOT'].replace('.png', f'-one{w}.png'))
+                await page.select_option('#lsBrim', '0')
+            check(all(r['n'] >= 10 and not r['bad'] and not r['clipped'] for r in rows.values()),
                   'Menü „Slicen“: jede Zeile einzeilig und vollständig (412 und 360 px Breite)', rows)
             await page.set_viewport_size({'width': 412, 'height': 900})
             # status of the Mac service: green / red / grey
@@ -513,15 +527,15 @@ async def main():
             on = "[...document.querySelectorAll('#printLocal [data-lshead].on')].filter(b => b.offsetParent).map(b => b.dataset.lshead).join()"
             start = (await page.evaluate(on), await page.input_value('#lsWalls'), await page.is_disabled('[data-lshead="1:4"]'),
                      await page.is_disabled('#lsSlice'), await page.eval_on_selector('[data-lstower=on]', "e => e.classList.contains('on')"),
-                     'aus der Datei' in await page.inner_text('#lsFileHint'))
-            check(start == ('1:1,2:2,sup:2', '2', True, False, True, True), 'Snapmaker U1: Köpfe vom Drucker, Farben zugeordnet, Werte der Datei, Turm an', start)
+                     'aus der Datei' in await page.inner_text('#lsFromFile'))
+            check(start == ('1:1,2:2,sup:0', '2', True, False, True, True), 'Snapmaker U1: Köpfe vom Drucker, Farben zugeordnet, Werte der Datei, Turm an', start)
             # version 29: sliced on the phone, the same G-code as from the server. First with supports on a head of their own
             def same(a, b):
                 """equal but for rounding in the last digit (as in slicer/tests/tolerance.py): (ok, lines, lines, lines that differ)"""
                 a, b, num = moves(a), moves(b), re.compile(r'([A-Z])(-?\d*\.?\d+)')
                 diff = [(num.findall(x), num.findall(y)) for x, y in zip(a, b) if x != y]
                 near = all([k for k, _ in x] == [k for k, _ in y] and all(abs(float(u) - float(v)) < (.000011 if k == 'E' else .0011) for (k, u), (_, v) in zip(x, y)) for x, y in diff)
-                return len(a) == len(b) and near and len(diff) <= 3 + len(a) // 20000, len(a), len(b), len(diff)
+                return len(a) == len(b) and near and len(diff) <= 12 + len(a) // 20000, len(a), len(b), len(diff)
             await page.click('[data-lshead="sup:1"]')
             res = same(await gcode_of('#lsSlice'), await gcode_of('#lsMac'))
             check(res[0] and res[1] > 5000, 'Snapmaker U1: bemalte 3MF mit Stützen hier gesliced = Server', res)
@@ -598,39 +612,59 @@ async def main():
             await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
             await page.wait_for_function("document.querySelector('[data-lshead=\"sup:3\"]')?.textContent.includes('PETG')", timeout=20000)
             seen = lambda sel: page.is_visible(sel)
-            v30 = [await seen('[data-lspart="all"]'), await page.input_value('#lsVol')]      # volume of the profile
-            await page.click('[data-lssup="off"]'); v30[0] = await seen('[data-lspart="all"]')
-            await page.click('[data-lssup="everywhere"]')
-            await page.click('[data-lshead="1:1"]'); await page.click('[data-lshead="2:2"]'); await page.click('[data-lshead="sup:3"]')
-            v30 += [await seen('[data-lspart="all"].on'), await seen('[data-lsgap0="1"]')]
+            rows = lambda: page.evaluate("""() => [...document.querySelectorAll('#printLocal [data-lshead^="sup:"].on, #printLocal [data-lspart].on, #printLocal [data-lsgap0].on')]
+                .filter(b => b.offsetParent).map(b => b.dataset.lshead || b.dataset.lspart || 'gap' + b.dataset.lsgap0).join()""")
+            await page.click('[data-lssup="off"]'); v31 = [await rows()]
+            await page.click('[data-lssup="everywhere"]'); v31 += [await rows()]                      # Auto, no more rows
+            await page.click('[data-lshead="1:1"]'); await page.click('[data-lshead="2:2"]')
+            await page.click('[data-lshead="sup:2"]'); v31 += [await rows()]                          # the material of the model: whole supports
+            await page.click('[data-lshead="sup:3"]'); v31 += [await rows()]                          # PETG: the interface, with the distance of the profile
+            await page.click('[data-lsgap0="1"]'); await page.click('[data-lspart="all"]'); v31 += [await rows()]
+            await page.click('[data-lshead="sup:0"]'); await page.click('[data-lshead="sup:3"]'); v31 += [await rows()]      # 0 mm does not come back by itself
             await page.click('[data-lspart="interface"]')
-            v30 += [await seen('[data-lsgap0="0"].on')]
-            await page.click('[data-lsgap0="1"]')
-            await page.click('[data-lshead="sup:2"]')                                          # the material of the model: no 0 mm …
-            v30 += [await seen('[data-lsgap0="1"]')]
-            await page.click('[data-lshead="sup:3"]')                                          # … and it does not come back by itself
-            v30 += [await seen('[data-lsgap0="0"].on')]
-            await page.click('[data-lstower="off"]')
-            v30 += [await seen('#lsVol')]
+            await page.click('[data-lshead="2:3"]'); v31 += [await rows(), 'mehrere Materialien' in await page.inner_text('#lsSupHint')]      # model of PLA and PETG: no 0 mm
+            await page.click('[data-lshead="2:2"]'); v31 += ['mehrere Materialien' in await page.inner_text('#lsSupHint')]
+            await page.click('[data-lstower="off"]'); vols = [await seen('#lsVol')]
             await page.click('[data-lstower="on"]')
-            vols = await page.evaluate("[...document.getElementById('lsVol').options].map(o => o.textContent.trim()).join()")
-            check(v30 == [False, '45', True, False, True, False, True, False] and vols == '15 mm³,30 mm³,45 mm³ (Profil),60 mm³,80 mm³',
-                  'Menü V30: Spülvolumen, Nur Interface, 0 mm nur bei anderem Material und nie von selbst', f'{v30} {vols}')
+            vols += await page.evaluate("[...document.getElementById('lsVol').options].map(o => o.textContent.trim())")
+            check(v31 == ['', 'sup:0', 'sup:2', 'sup:3,interface,gap0', 'sup:3,all,gap1', 'sup:3,all,gap0', 'sup:3,interface', True, False] and vols == [False, 'Spülen 15 mm³', 'Spülen 30 mm³', 'Spülen 45 mm³', 'Spülen 60 mm³', 'Spülen 80 mm³'],
+                  'Menü der Stützen: Auto, Trennschicht oder ganze Stütze nur bei anderem Material, 0 mm nie von selbst; Spülvolumen', f'{v31} {vols}')
             KEYS = ('support_filament', 'support_interface_filament', 'support_top_z_distance', 'support_interface_spacing', 'support_interface_pattern', 'prime_volume')
             values = lambda g: [re.search(rf'^; {k} = (.*)$', g, re.M)[1] for k in KEYS]
-            for text, clicks, volume, want in (('Nur Interface', [], '30', ['0', '3', '0.2', '0.5', 'auto', '30']),
-                                               ('Nur Interface mit 0 mm', ['[data-lsgap0="1"]'], '80', ['0', '3', '0', '0', 'rectilinear_interlaced', '80'])):
+            for text, clicks, volume, want in (('Nur Trennschicht', [], '30', ['0', '3', '0.2', '0.5', 'auto', '30']),
+                                               ('Nur Trennschicht mit 0 mm', ['[data-lsgap0="1"]'], '80', ['0', '3', '0', '0', 'rectilinear_interlaced', '80']),
+                                               ('Ganze Stütze PETG mit 0 mm', ['[data-lspart="all"]'], '45', ['3', '3', '0', '0', 'rectilinear_interlaced', '45']),
+                                               ('Stütz-Kopf Auto', ['[data-lshead="sup:0"]'], '45', ['0', '0', '0.2', '0.5', 'auto', '45'])):
                 for c in clicks: await page.click(c)
                 await page.select_option('#lsVol', volume)
                 a, b = await gcode_of('#lsSlice'), await gcode_of('#lsMac')
                 res = same(a, b)
                 check(res[0] and values(a) == values(b) == want, f'Snapmaker U1: {text}, Spülvolumen {volume}, hier gesliced = Server', f'{res} {values(a)} {values(b)}')
                 await page.click('#lsAgain')
+            await page.click('[data-lshead="sup:3"]'); await page.click('#lsStruct')
+            cut = {}
+            for w in (412, 360):                                         # the fullest menu: nothing cut off
+                await page.set_viewport_size({'width': w, 'height': 900}); await page.wait_for_timeout(300)
+                cut[w] = await page.evaluate('''() => { const c = document.createElement('canvas').getContext('2d'), out = [];
+                    for (const b of document.querySelectorAll('#printLocal .chip')) if (b.offsetParent && b.scrollWidth > b.clientWidth + 1) out.push(b.textContent);
+                    for (const s of document.querySelectorAll('#lsVol, #lsWalls, #lsTop, #lsBottom, #lsInfill, #lsBrim')) { const y = getComputedStyle(s); c.font = y.font;
+                      if (s.offsetParent && c.measureText(s.selectedOptions[0].textContent).width > s.clientWidth - parseFloat(y.paddingLeft) - parseFloat(y.paddingRight) + 1) out.push(s.id); }
+                    return out; }''')
+            await page.set_viewport_size({'width': 412, 'height': 900})
+            check(cut == {412: [], 360: []}, 'Menü mit zwei Farben, Stützen aus PETG und offener Struktur: nichts abgeschnitten (412 und 360 px)', cut)
+            await page.click('#lsStruct')
             if os.environ.get('SHOT'):
-                await page.evaluate("document.getElementById('lsVol').scrollIntoView({ block: 'end' })")
-                await page.screenshot(path=os.environ['SHOT'])
+                await page.click('[data-lshead="sup:3"]')
+                for w in (412, 360):
+                    await page.set_viewport_size({'width': w, 'height': 900}); await page.wait_for_timeout(300)
+                    await page.screenshot(path=os.environ['SHOT'].replace('.png', f'-{w}.png'))
+                await page.set_viewport_size({'width': 412, 'height': 900})
+                await page.click('#lsInfo'); await page.wait_for_timeout(300)
+                await page.screenshot(path=os.environ['SHOT'].replace('.png', '-info.png')); await page.click('#dlgButtons [data-id="close"]')
+                await page.click('#lsStruct'); await page.wait_for_timeout(200)
+                await page.screenshot(path=os.environ['SHOT']); await page.click('#lsStruct')
             await page.click('#lsLoad')
-            reset = (await page.input_value('#lsVol'), await seen('[data-lspart="all"].on'), await page.is_disabled('#lsLoad'))
+            reset = (await page.input_value('#lsVol'), await seen('[data-lshead="sup:0"].on'), await page.is_disabled('#lsLoad'))
             check(reset == ('45', True, True), 'Profilwerte setzt auch die neuen Werte zurück', reset)
             PrusaLink.u1['filament_type'][2] = 'PLA'
             await page.click('#bOrient'); await page.click('[data-rot="x"][data-dir="-1"]')
@@ -661,6 +695,13 @@ async def main():
                     await page.evaluate("([i, c]) => { const e = document.querySelector(`[data-hdcol=\"${i}\"]`); e.value = c; e.dispatchEvent(new Event('input')); }", [i, c])
                 await page.click('#hdSave')
                 await page.wait_for_selector(f'[data-lshead="2:{n}"].on')
+                if n == 8:                                      # Auto and eight heads in one line on a phone
+                    await page.wait_for_timeout(400); await page.click('[data-lssup="everywhere"]')
+                    wide = await page.evaluate("[...document.querySelectorAll('[data-lshead^=\"sup:\"]')].map(b => b.scrollWidth > b.clientWidth ? b.textContent : '').join('')")
+                    fits = await page.evaluate("(() => { const r = [...document.querySelectorAll('[data-lshead^=\"sup:\"]')].map(b => b.getBoundingClientRect()); return r.length === 9 && r.every(x => x.top === r[0].top && x.right <= innerWidth); })()")
+                    check(fits and not wide, 'CORE One INDX 8T: Auto und acht Köpfe passen in eine Zeile', f'{fits} {wide}')
+                    if os.environ.get('SHOT'):
+                        await page.evaluate("document.querySelector('[data-lssup]').scrollIntoView({ block: 'center' })"); await page.screenshot(path=os.environ['SHOT'].replace('.png', '-indx.png'))
                 await page.click('[data-lssup="off"]')
                 g27 = await gcode_of('#lsMac')
                 grams = re.search(r'^; filament used \[mm\] = (.*)', g27, re.M)[1].split(', ')

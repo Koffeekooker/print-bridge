@@ -43,7 +43,7 @@ import printers
 import thumbnails
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.6"
+VERSION = "1.7"
 
 # ======================================================================
 #  Configuration
@@ -311,7 +311,7 @@ async def root():
 @app.get("/api/info")
 async def info():
     # features: what an app may use (older servers lack the key)
-    return {"version": VERSION, "features": ["status", "connection", "machine", "multi", "support_part"],
+    return {"version": VERSION, "features": ["status", "connection", "machine", "multi", "support_part", "support_gap0"],
             "printers": PRINTER_INFO, "multi": MULTI_INFO}
 
 
@@ -474,10 +474,10 @@ PRIME_RANGE = (1, 200)             # mm³, what is accepted for "prime_volume"
 def parse_multi(text: str, machine: dict, vendor: str) -> dict | None:
     """The app's choice for a printer with several heads:
     {"heads": [{"filament", "color"} or null, ...], "map": {"1": 2, ...} (3MF: colour -> head) or "head": 2
-     (one colour), "tower": bool, "support_head": 3 or 0, "rotation": [x, y, z, w] or null}
+     (one colour), "tower": bool, "support_head": 3 or 0 (no supports, or Orca takes the head that prints the layer anyway), "rotation": [x, y, z, w] or null}
     Since 1.6, each may be missing (then as in 1.5): "prime_volume": mm³ per change of the head, null = profile;
     "support_part": "all" or "interface" (the rest of the supports is printed by a head of the model);
-    "support_gap0": true = supports touch the model, only for an interface of another material"""
+    "support_gap0": true = supports touch the model, only if the support head has another material (until 1.6 only for "interface")"""
     if not text.strip():
         return None
     n = head_count(machine)
@@ -507,8 +507,8 @@ def parse_multi(text: str, machine: dict, vendor: str) -> dict | None:
     for v in [*mapping.values(), *([head] if head else []), *([support] if support else [])]:
         if not 1 <= v <= n or not files[v - 1]:
             raise bad(f"Kopf {v} ist leer")
-    if gap0 and not (support and part == "interface" and other_material(files[support - 1], [files[v - 1] for v in {*mapping.values(), head} if v])):
-        raise bad("Abstand 0 mm geht nur bei „Nur Interface“ und anderem Material")
+    if gap0 and not (support and part and other_material(files[support - 1], [files[v - 1] for v in {*mapping.values(), head} if v])):
+        raise bad("Abstand 0 mm geht nur, wenn der Stützkopf anderes Material hat als das Modell")
     spare = next(f for f in files if f)         # empty heads need some profile, they are never used
     return {"files": [f or spare for f in files], "map": mapping, "head": head, "support": support, "rotation": rot,
             "colours": multicolor.distinct_colours([(h or {}).get("color") or "#FFFFFF" for h in heads]),

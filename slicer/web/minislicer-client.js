@@ -9,7 +9,7 @@
 //    // thumbnails = [{ w, h, rgba }]: RGBA rows bottom-up, for the printer display
 //    // r = { gcode: Uint8Array, stats, seconds }
 //    // a printer with several heads: multi = { printer, process, filaments: [profile per head], colours: ['#rrggbb' per head],
-//    //   head: for an STL, model3mf + keepLayout: for a prepared 3MF, tower, support: head or 0,
+//    //   head: for an STL, model3mf + keepLayout: for a prepared 3MF, tower, support: head, or 0 = no supports or Orca's choice (the head that prints the layer anyway),
 //    //   primeVolume, supportPart, supportGap0: see multiSettings() in slicer-settings.js }
 //    //   r has towerG and rearranged, too; err.collision: parts and prime tower collide
 //    cancelSlice();   // the running slice() rejects with err.canceled

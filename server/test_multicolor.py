@@ -194,6 +194,15 @@ async def main():
     now = lines_of(g)            # with a distance Orca leaves the interface out on thin tips, at 0 mm it is always there
     ck(cfg(g, *KEYS) == ["0", "4", "0", "0", "rectilinear_interlaced", "15"] and 4 not in now["Support"] and now["Support interface"] == {4},
        "Abstand 0 mm mit Orcas Empfehlungen, Interface auf Kopf 4, Spülvolumen 15", f"{now} {cfg(g, *KEYS)}")
+    res, g3 = await cut(two, "Test.3mf", u1, {**touch, "support_part": "all"}, sup)
+    ck(cfg(g3, *KEYS) == ["4", "4", "0", "0", "rectilinear_interlaced", "15"] and lines_of(g3)["Support"] == lines_of(g3)["Support interface"] == {4}, "1.7: ganze Stütze im anderen Material mit 0 mm", cfg(g3, *KEYS))
+    changes = lambda g: len(re.findall(r"^T\d+\s*$", g.split("; CONFIG_BLOCK_START")[0], re.M))
+    n = {}
+    for h in (0, 1, 2):
+        res, g3 = await cut(two, "Test.3mf", u1, {**job, "support_head": h, "support_part": "all"}, sup)
+        n[h] = changes(g3)
+        if not h: ck(lines_of(g3)["Support"] <= {1, 2} and cfg(g3, *KEYS)[:3] == ["0", "0", "0.2"], "1.7: Auto, die Stütze druckt ein Kopf des Modells", f"{lines_of(g3)} {cfg(g3, *KEYS)}")
+    ck(n[0] <= min(n[1], n[2]), "Auto braucht nicht mehr Kopfwechsel als ein fester Kopf", n)
     make_3mf(f, extra="".join(f'<metadata key="{k}" value="{v}"/>' for k, v in zip(KEYS, (1, 2, 0.3, 0.9, "grid"))))
     res, g2 = await cut(f.read_bytes(), "Test.3mf", u1, touch, sup)
     ck(moves(g) == moves(g2), "Stützwerte am Objekt der 3MF überstimmen die Wahl nicht")
@@ -226,9 +235,9 @@ async def main():
     make_3mf(f, plates=2)
     d = await refused(f.read_bytes(), {"heads": heads, "map": {"1": 1, "2": 2}}, "mehrere Platten")
     e = await refused(b"kein zip", {"heads": heads, "map": {"1": 1}}, "nicht gelesen")
-    x = [await refused(two, {**job, **k}, w) for k, w in (({"support_part": "interface", "support_gap0": True, "support_head": 3}, "0 mm"), ({"support_gap0": True}, "0 mm"),
+    x = [await refused(two, {**job, **k}, w) for k, w in (({"support_part": "interface", "support_gap0": True, "support_head": 3}, "0 mm"), ({"support_part": "all", "support_gap0": True, "support_head": 0}, "0 mm"), ({"support_gap0": True}, "0 mm"),
          ({"prime_volume": "viel"}, "ungültig"), ({"prime_volume": float("nan")}, "ungültig"), ({"support_part": "halb"}, "ungültig"))]
-    ck(all(v is True for v in x), "abgelehnt: 0 mm bei gleichem Material oder ganzer Stütze, unsinnige Werte", x)
+    ck(all(v is True for v in x), "abgelehnt: 0 mm bei gleichem Material, bei Auto oder ohne Angabe des Umfangs, unsinnige Werte", x)
     mat = lambda a, *b: S.other_material(S.PROFILES.find(a, "Snapmaker"), [S.PROFILES.find(n, "Snapmaker") for n in b])
     cf, brk = "Generic PLA-CF @U1 0.4 nozzle", "Snapmaker Breakaway Support For PLA @U1"
     ck(mat(petg, pla) and mat(pla, petg) and not mat(pla, cf) and not mat(pla, pla) and not mat(petg, pla, petg) and mat(brk, pla),
