@@ -300,6 +300,26 @@
    "Snapmaker TPU High-Flow @U1": "TPU"
   },
   "tower": true,
+  "prime_volume": {
+   "0.08 Extra Fine @Snapmaker U1 (0.4 nozzle)": 18.0,
+   "0.08 High Quality @Snapmaker U1 (0.4 nozzle)": 18.0,
+   "0.12 Fine @Snapmaker U1 (0.4 nozzle)": 27.0,
+   "0.12 High Quality @Snapmaker U1 (0.4 nozzle)": 27.0,
+   "0.16 High Quality @Snapmaker U1 (0.4 nozzle)": 36.0,
+   "0.16 Optimal @Snapmaker U1 (0.4 nozzle)": 36.0,
+   "0.20 Quality @Snapmaker U1 (0.4 nozzle)": 45.0,
+   "0.20 Standard @Snapmaker U1 (0.4 nozzle)": 45.0,
+   "0.20 Strength @Snapmaker U1 (0.4 nozzle)": 45.0,
+   "0.20 Support @Snapmaker U1 (0.4 nozzle)": 15.0,
+   "0.20 Support W @Snapmaker U1 (0.4 nozzle)": 38.0,
+   "0.24 Draft @Snapmaker U1 (0.4 nozzle)": 54.0,
+   "0.25 Benchy @Snapmaker U1 (0.4 nozzle)": 45.0,
+   "0.28 Extra Draft @Snapmaker U1 (0.4 nozzle)": 63.0
+  },
+  "support_filaments": [
+   "Snapmaker Breakaway Support For PLA @U1",
+   "Snapmaker PVA @U1"
+  ],
   "area": [
    0.5,
    1.0,
@@ -390,6 +410,13 @@
    "Prusament PLA @Prusa CORE One INDX": "PLA"
   },
   "tower": false,
+  "prime_volume": {
+   "0.10mm Fine @Prusa CORE One INDX HF 0.4": 45.0,
+   "0.15mm Detail @Prusa CORE One INDX HF 0.4": 45.0,
+   "0.20mm Balanced @Prusa CORE One INDX HF 0.4": 45.0,
+   "0.25mm Draft @Prusa CORE One INDX HF 0.4": 45.0
+  },
+  "support_filaments": [],
   "area": [
    0.0,
    0.0,
@@ -480,6 +507,13 @@
    "Prusament PLA @Prusa CORE One INDX": "PLA"
   },
   "tower": false,
+  "prime_volume": {
+   "0.10mm Fine @Prusa CORE One INDX HF 0.4": 45.0,
+   "0.15mm Detail @Prusa CORE One INDX HF 0.4": 45.0,
+   "0.20mm Balanced @Prusa CORE One INDX HF 0.4": 45.0,
+   "0.25mm Draft @Prusa CORE One INDX HF 0.4": 45.0
+  },
+  "support_filaments": [],
   "area": [
    0.0,
    0.0,

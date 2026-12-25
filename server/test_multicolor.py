@@ -83,6 +83,20 @@ def tools_by_z(g):
     return out, box
 
 
+def lines_of(g):
+    """line type -> heads that print it"""
+    out, tool, kind = {}, 1, ""
+    for l in g.split("; CONFIG_BLOCK_START")[0].splitlines():
+        if l.startswith(";TYPE:"): kind = l[6:].strip()
+        elif re.match(r"T\d+\b", l): tool = int(re.match(r"T(\d+)", l)[1]) + 1
+        elif l.startswith(("G1 ", "G2 ", "G3 ")) and " X" in l and re.search(r" E\d*\.?\d", l.split(";")[0]): out.setdefault(kind, set()).add(tool)
+    return out
+
+
+def moves(g):
+    return [l.split(";")[0].rstrip() for l in g.split("; CONFIG_BLOCK_START")[0].splitlines() if l and not l.startswith(";")]
+
+
 async def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--config", default=str(S.HERE / "config.toml")); a = ap.parse_args()
     S.CFG = S.load_config(Path(a.config)); S.PROFILES = S.build_profile_index()
@@ -164,6 +178,31 @@ async def main():
                        ["wall_loops=3", "enable_support=1", "support_type=tree(auto)", "support_style=organic", "support_threshold_angle=45", "support_on_build_plate_only=1"])
     ck([h["head"] for h in res["heads"]] == [1, 2, 4] and ";TYPE:Support" in g, "Stützen mit eigenem Kopf (PETG auf Kopf 4)", res["heads"])
 
+    # 1.6: the support head prints only the interface, 0 mm distance, purge volume; settings of the file must not win
+    sup = ["wall_loops=3", "enable_support=1", "support_type=tree(auto)", "support_style=organic", "support_threshold_angle=45", "support_on_build_plate_only=0"]
+    job = {"heads": heads4, "map": {"1": 1, "2": 2}, "tower": True, "rotation": q, "support_head": 4}
+    cfg = lambda g, *keys: [re.search(rf"^; {k} = (.*)$", g, re.M)[1] for k in keys]
+    KEYS = ("support_filament", "support_interface_filament", "support_top_z_distance", "support_interface_spacing", "support_interface_pattern", "prime_volume")
+    res, g = await cut(two, "Test.3mf", u1, job, sup)
+    old = lines_of(g)
+    ck(old["Support"] == {4} and cfg(g, *KEYS) == ["4", "4", "0.2", "0.5", "auto", "45"], "ohne die neuen Felder wie Server 1.5: ganze Stütze, Profilwerte", f"{old} {cfg(g, *KEYS)}")
+    res, g = await cut(two, "Test.3mf", u1, {**job, "support_part": "interface"}, sup)
+    now = lines_of(g)
+    ck(4 not in now["Support"] and now.get("Support interface", {4}) == {4} and cfg(g, *KEYS) == ["0", "4", "0.2", "0.5", "auto", "45"], "Nur Interface: die Stütze selbst druckt ein Modellkopf", f"{now} {cfg(g, *KEYS)}")
+    touch = {**job, "support_part": "interface", "support_gap0": True, "prime_volume": 15}
+    res, g = await cut(two, "Test.3mf", u1, touch, sup)
+    now = lines_of(g)            # with a distance Orca leaves the interface out on thin tips, at 0 mm it is always there
+    ck(cfg(g, *KEYS) == ["0", "4", "0", "0", "rectilinear_interlaced", "15"] and 4 not in now["Support"] and now["Support interface"] == {4},
+       "Abstand 0 mm mit Orcas Empfehlungen, Interface auf Kopf 4, Spülvolumen 15", f"{now} {cfg(g, *KEYS)}")
+    make_3mf(f, extra="".join(f'<metadata key="{k}" value="{v}"/>' for k, v in zip(KEYS, (1, 2, 0.3, 0.9, "grid"))))
+    res, g2 = await cut(f.read_bytes(), "Test.3mf", u1, touch, sup)
+    ck(moves(g) == moves(g2), "Stützwerte am Objekt der 3MF überstimmen die Wahl nicht")
+    grams = {}
+    for v in (15, 80, 9999):
+        res, g = await cut(two, "Test.3mf", u1, {"heads": heads, "map": {"1": 1, "2": 2}, "tower": True, "prime_volume": v})
+        grams[v] = (res["tower_g"], cfg(g, "prime_volume")[0])
+    ck(grams[15][0] < grams[80][0] and grams[9999][1] == "200", "Spülvolumen: mehr Volumen, mehr Turm; begrenzt auf 200", grams)
+
     # one colour (STL) on a chosen head
     res, g = await cut(S.cube_stl(), "Wuerfel.stl", u1, {"heads": heads, "head": 3, "tower": True})
     ck([h["head"] for h in res["heads"]] == [3] and res["tower_g"] == 0, "STL auf Kopf 3", res["heads"])
@@ -187,6 +226,13 @@ async def main():
     make_3mf(f, plates=2)
     d = await refused(f.read_bytes(), {"heads": heads, "map": {"1": 1, "2": 2}}, "mehrere Platten")
     e = await refused(b"kein zip", {"heads": heads, "map": {"1": 1}}, "nicht gelesen")
+    x = [await refused(two, {**job, **k}, w) for k, w in (({"support_part": "interface", "support_gap0": True, "support_head": 3}, "0 mm"), ({"support_gap0": True}, "0 mm"),
+         ({"prime_volume": "viel"}, "ungültig"), ({"prime_volume": float("nan")}, "ungültig"), ({"support_part": "halb"}, "ungültig"))]
+    ck(all(v is True for v in x), "abgelehnt: 0 mm bei gleichem Material oder ganzer Stütze, unsinnige Werte", x)
+    mat = lambda a, *b: S.other_material(S.PROFILES.find(a, "Snapmaker"), [S.PROFILES.find(n, "Snapmaker") for n in b])
+    cf, brk = "Generic PLA-CF @U1 0.4 nozzle", "Snapmaker Breakaway Support For PLA @U1"
+    ck(mat(petg, pla) and mat(pla, petg) and not mat(pla, cf) and not mat(pla, pla) and not mat(petg, pla, petg) and mat(brk, pla),
+       "anderes Material: PLA und PETG ja, PLA und PLA-CF nein, Stützfilament ja")
     ck(a is c is d is e is True, "abgelehnt: leerer Kopf, Farbe ohne Kopf, mehrere Platten, kaputte Datei", f"{a} | {c} | {d} | {e}")
 
     # what the U1 reports, and the check before printing

@@ -588,13 +588,62 @@ async def main():
             await page.click('[data-lstower="off"]')
             g27 = await gcode_of('#lsMac')
             check(';TYPE:Prime tower' not in g27, 'Reinigungsturm aus')
+            # version 30: purge volume, support head for the interface only, 0 mm distance. Head 3 gets PETG, the model lies tilted
             await page.click('#lsAgain')
             await page.click('#lsLoad')
+            await page.click('#bOrient'); await page.click('[data-rstep="22.5"]'); await page.click('[data-rot="x"][data-dir="1"]')
+            await page.wait_for_timeout(300)
+            PrusaLink.u1['filament_type'][2] = 'PETG'
+            await page.click('#bPrint')
+            await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            await page.wait_for_function("document.querySelector('[data-lshead=\"sup:3\"]')?.textContent.includes('PETG')", timeout=20000)
+            seen = lambda sel: page.is_visible(sel)
+            v30 = [await seen('[data-lspart="all"]'), await page.input_value('#lsVol')]      # volume of the profile
+            await page.click('[data-lssup="off"]'); v30[0] = await seen('[data-lspart="all"]')
+            await page.click('[data-lssup="everywhere"]')
+            await page.click('[data-lshead="1:1"]'); await page.click('[data-lshead="2:2"]'); await page.click('[data-lshead="sup:3"]')
+            v30 += [await seen('[data-lspart="all"].on'), await seen('[data-lsgap0="1"]')]
+            await page.click('[data-lspart="interface"]')
+            v30 += [await seen('[data-lsgap0="0"].on')]
+            await page.click('[data-lsgap0="1"]')
+            await page.click('[data-lshead="sup:2"]')                                          # the material of the model: no 0 mm …
+            v30 += [await seen('[data-lsgap0="1"]')]
+            await page.click('[data-lshead="sup:3"]')                                          # … and it does not come back by itself
+            v30 += [await seen('[data-lsgap0="0"].on')]
+            await page.click('[data-lstower="off"]')
+            v30 += [await seen('#lsVol')]
+            await page.click('[data-lstower="on"]')
+            vols = await page.evaluate("[...document.getElementById('lsVol').options].map(o => o.textContent.trim()).join()")
+            check(v30 == [False, '45', True, False, True, False, True, False] and vols == '15 mm³,30 mm³,45 mm³ (Profil),60 mm³,80 mm³',
+                  'Menü V30: Spülvolumen, Nur Interface, 0 mm nur bei anderem Material und nie von selbst', f'{v30} {vols}')
+            KEYS = ('support_filament', 'support_interface_filament', 'support_top_z_distance', 'support_interface_spacing', 'support_interface_pattern', 'prime_volume')
+            values = lambda g: [re.search(rf'^; {k} = (.*)$', g, re.M)[1] for k in KEYS]
+            for text, clicks, volume, want in (('Nur Interface', [], '30', ['0', '3', '0.2', '0.5', 'auto', '30']),
+                                               ('Nur Interface mit 0 mm', ['[data-lsgap0="1"]'], '80', ['0', '3', '0', '0', 'rectilinear_interlaced', '80'])):
+                for c in clicks: await page.click(c)
+                await page.select_option('#lsVol', volume)
+                a, b = await gcode_of('#lsSlice'), await gcode_of('#lsMac')
+                res = same(a, b)
+                check(res[0] and values(a) == values(b) == want, f'Snapmaker U1: {text}, Spülvolumen {volume}, hier gesliced = Server', f'{res} {values(a)} {values(b)}')
+                await page.click('#lsAgain')
+            if os.environ.get('SHOT'):
+                await page.evaluate("document.getElementById('lsVol').scrollIntoView({ block: 'end' })")
+                await page.screenshot(path=os.environ['SHOT'])
+            await page.click('#lsLoad')
+            reset = (await page.input_value('#lsVol'), await seen('[data-lspart="all"].on'), await page.is_disabled('#lsLoad'))
+            check(reset == ('45', True, True), 'Profilwerte setzt auch die neuen Werte zurück', reset)
+            PrusaLink.u1['filament_type'][2] = 'PLA'
+            await page.click('#bOrient'); await page.click('[data-rot="x"][data-dir="-1"]')
+            await page.click('#bPrint')
+            await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            await page.wait_for_function("document.querySelector('[data-lshead=\"sup:3\"]')?.textContent.includes('PLA')", timeout=20000)
             # two parts: the layout of the file is kept, or arranged anew if one stands where the prime tower goes
             for x, y, text in ((100, 100, 'Anordnung der Datei'), (30, 225, 'neu angeordnet')):
                 pair = tmp / f'paar{x}.3mf'
                 make_3mf(pair, items=((60, 60), (x, y)))
                 await page.set_input_files('#fileInput', str(pair))
+                await page.wait_for_timeout(500)
+                if await page.is_visible('#dialog.show [data-id="discard"]'): await page.click('#dialog.show [data-id="discard"]')     # was turned above
                 await page.wait_for_function(f"document.getElementById('fileName').textContent.includes('paar{x}')", timeout=30000)
                 if not await page.evaluate("document.getElementById('sheetPrint').classList.contains('open')"): await page.click('#bPrint')
                 await page.wait_for_timeout(600)
@@ -630,6 +679,26 @@ async def main():
             check(res[0], 'CORE One INDX 8T: STL auf Kopf 8 hier gesliced = Server', res)
             await page.click('#lsAgain')
             await page.select_option('#lsPrn', 'coreone')
+            # version 30: a big figure is drawn with fewer lines while it moves, completely again shortly after
+            await page.click('#bPrint'); await page.wait_for_timeout(300)
+            await page.set_input_files('#fileInput', str(TESTS / 'parts' / 'bunny.stl'))
+            await page.wait_for_function("document.getElementById('fileName').textContent.includes('bunny')", timeout=30000)
+            await open_print()
+            await page.click('#lsSlice'); await page.wait_for_selector('#lsResult', state='visible', timeout=240000)
+            await page.click('#lsPreview'); await page.wait_for_selector('#gcPrev.show', timeout=30000); await page.wait_for_timeout(500)
+            lines = "(() => { const p = document.getElementById('gcPrev').preview; return [p.gl.ghost.geometry.instanceCount, p.gl.full]; })()"
+            box = await page.locator('#gcCanvas').bounding_box()
+            n0, h0 = await page.evaluate(lines), await page.evaluate(pic)
+            await page.mouse.move(box['x'] + 200, box['y'] + 200); await page.mouse.down(); await page.mouse.move(box['x'] + 260, box['y'] + 230, steps=4)
+            await page.wait_for_timeout(100)
+            n1 = await page.evaluate(lines)
+            if os.environ.get('SHOT'): await page.screenshot(path=os.environ['SHOT'].replace('.png', '-move.png'))
+            await page.mouse.up(); await page.wait_for_timeout(400)
+            n2 = await page.evaluate(lines)
+            if os.environ.get('SHOT'): await page.screenshot(path=os.environ['SHOT'].replace('.png', '-rest.png'))
+            await page.mouse.wheel(0, 100); n3 = await page.evaluate(lines); await page.wait_for_timeout(400); n4 = await page.evaluate(lines)
+            check(n0[1] and n2 == n0 == n4 and not n1[1] and not n3[1] and n1[0] <= 80000 < n0[0], 'Vorschau: beim Drehen und Zoomen weniger Linien, danach wieder alle', f'{n0} {n1} {n2} {n3} {n4}')
+            await page.click('#gcClose')
             await page.click('#bPrint'); await page.wait_for_timeout(300)
             await load_model()
 

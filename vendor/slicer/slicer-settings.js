@@ -172,6 +172,26 @@ export const PROCESS_KEYS = ['wall_loops', 'brim_type', 'brim_width', 'brim_obje
   'sparse_infill_pattern', 'enable_support', 'support_type', 'support_style', 'support_threshold_angle',
   'support_on_build_plate_only', 'top_shell_layers', 'top_shell_thickness', 'bottom_shell_layers', 'bottom_shell_thickness'];
 
+/** The choices for a printer with several heads -> Orca settings, the same as multi_sets() of the server.
+ *  For a 3MF its own values for these keys are dropped, too.
+ *  { tower, primeVolume: mm³ or null = profile, support: head or 0, supportPart: 'all' | 'interface', supportGap0 } */
+export function multiSettings({ tower, primeVolume = null, support, supportPart = 'all', supportGap0 = false }) {
+  const sets = [`enable_prime_tower=${tower ? 1 : 0}`, `support_filament=${supportPart === 'interface' ? 0 : support}`, `support_interface_filament=${support}`];
+  if (primeVolume !== null) sets.push(`prime_volume=${num(primeVolume)}`);
+  // what OrcaSlicer 2.5.3 recommends for an interface of support material (Tab.cpp)
+  if (supportGap0) sets.push('support_top_z_distance=0', 'support_interface_spacing=0', 'support_interface_pattern=rectilinear_interlaced');
+  return sets;
+}
+export const PRIME_VOLUMES = [15, 30, 45, 60, 80];      // mm³ per change of the head
+/** Does the filament not weld to the others? Only then supports may touch the model (the same rule as other_material() of the server).
+ *  info: the printer (multiPrinters), filament and others: profile names */
+export function otherMaterial(info, filament, others) {
+  const weld = { PETG: 'PET', PCTG: 'PET', ASA: 'ABS' };
+  const family = f => { const k = (info.filament_types?.[f] || '').split(/[-+ \d]/)[0].toUpperCase(); return weld[k] || k; };
+  const support = (info.support_filaments || []).includes(filament), own = family(filament);
+  return !!own && others.every(f => f !== filament && !!family(f) && (support || family(f) !== own));
+}
+
 // Phone settings -> Orca settings ("key=value", like --set on Orca's command line).
 // Always all of them, exactly as in the reference tests (slicer-tests/scripts/mini.sh --app).
 export function orcaSettings(settings) {

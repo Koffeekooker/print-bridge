@@ -9,12 +9,13 @@
 //    // thumbnails = [{ w, h, rgba }]: RGBA rows bottom-up, for the printer display
 //    // r = { gcode: Uint8Array, stats, seconds }
 //    // a printer with several heads: multi = { printer, process, filaments: [profile per head], colours: ['#rrggbb' per head],
-//    //   head: for an STL, model3mf + keepLayout: for a prepared 3MF, tower, support: head or 0 }
+//    //   head: for an STL, model3mf + keepLayout: for a prepared 3MF, tower, support: head or 0,
+//    //   primeVolume, supportPart, supportGap0: see multiSettings() in slicer-settings.js }
 //    //   r has towerG and rearranged, too; err.collision: parts and prime tower collide
 //    cancelSlice();   // the running slice() rejects with err.canceled
 // =====================================================================
 import createMiniSlicer from './minislicer.js';
-import { orcaSettings, presetNames, parseStats } from './slicer-settings.js';
+import { multiSettings, orcaSettings, presetNames, parseStats } from './slicer-settings.js';
 
 const PROFILES = '/profiles';
 let ready = null;   // Promise of { M, index } with the profiles in the module's file system
@@ -68,8 +69,7 @@ export async function slice({ stl, name = 'model.stl', settings = {}, threads = 
                   ...(multi?.filaments || [names.filament]).flatMap(f => ['--filament', file(f)])];
     for (const kv of orcaSettings(settings)) args.push('--set', kv);
     if (multi) {
-      for (const kv of [`enable_prime_tower=${multi.tower ? 1 : 0}`, `support_filament=${multi.support}`,
-                        `support_interface_filament=${multi.support}`, `filament_colour=${multi.colours.join(';')}`]) args.push('--set', kv);
+      for (const kv of [...multiSettings(multi), `filament_colour=${multi.colours.join(';')}`]) args.push('--set', kv);
       // 2: keep the layout of the file unless parts and tower collide
       args.push(...(multi.model3mf ? ['--arrange', multi.keepLayout ? '2' : '1'] : ['--filament-id', String(multi.head)]));
     }

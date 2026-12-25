@@ -99,7 +99,10 @@ the G-code header.
 
 **Several heads** (`multicolor.py`; the same steps for slicing on the phone are in `src/prepare-3mf.js` of the STL Viewer repository): for the Snapmaker U1 and the CORE One INDX the app sends the original 3MF and, in `multi`,
 the filament profile and colour of each head, the head for each colour of the file, the rotation, the prime tower on/off and the head
-for supports (`parse_multi`). The server changes a copy of the 3MF: head numbers (also of painted triangles), rotation, and it
+for supports (`parse_multi`). Since 1.6 also the purge volume per change of the head (`prime_volume`), whether the support head prints
+the whole supports or only the interface (`support_part`) and whether an interface of another material touches the model
+(`support_gap0`, with the values OrcaSlicer recommends for it); `multi_sets` and `multiSettings()` in `slicer/web/slicer-settings.js`
+turn them into the same Orca settings. The server changes a copy of the 3MF: head numbers (also of painted triangles), rotation, and it
 removes settings the app sends itself, because settings stored at an object win over the profile. Several copies keep their
 layout if it fits. The U1 reports what is loaded (`print_task_config`, in `/api/status` as `heads`); before a print starts the
 server compares that with the G-code and refuses empty heads or another material. Test with the real Orca: `python test_multicolor.py`.

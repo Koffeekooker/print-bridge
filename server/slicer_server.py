@@ -20,6 +20,7 @@ import argparse
 import asyncio
 import ipaddress
 import json
+import math
 import os
 import re
 import shutil
@@ -42,7 +43,7 @@ import printers
 import thumbnails
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.5"
+VERSION = "1.6"
 
 # ======================================================================
 #  Configuration
@@ -189,8 +190,29 @@ def printer_info(wanted: list[dict]) -> list[dict]:
             entry["filament_types"] = {f: first_value(PROFILES.merged(PROFILES.find(f, vendor)).get("filament_type")) for f in fils}
             proc = PROFILES.find(entry["default_process"] or "", vendor)
             entry["tower"] = bool(proc) and first_value(PROFILES.merged(proc).get("enable_prime_tower")) == "1"
+            # mm³ per change of the head (Orca's default is 45), and filaments made for supports
+            entry["prime_volume"] = {n: float(first_value(PROFILES.merged(PROFILES.find(n, vendor)).get("prime_volume")) or 45) for n in procs}
+            entry["support_filaments"] = [f for f in fils if is_support(PROFILES.find(f, vendor))]
         out.append(entry)
     return out
+
+
+def is_support(preset) -> bool:
+    """a filament made for supports, as Orca marks it"""
+    d = PROFILES.merged(preset)
+    return "1" in (first_value(d.get("filament_is_support")), first_value(d.get("filament_soluble")))
+
+
+def other_material(preset, others) -> bool:
+    """Does it not weld to the other filaments? Only then supports may touch the model
+    (the same rule as otherMaterial() in slicer-settings.js)."""
+    weld = {"PETG": "PET", "PCTG": "PET", "ASA": "ABS"}
+
+    def family(p):
+        kind = re.split(r"[-+ \d]", first_value(PROFILES.merged(p).get("filament_type")) or "")[0].upper()
+        return weld.get(kind, kind)
+    own = family(preset)
+    return bool(own) and all(p.name != preset.name and family(p) and (is_support(preset) or family(p) != own) for p in others)
 
 
 def filament_for(info: dict, head: dict) -> str | None:
@@ -289,7 +311,7 @@ async def root():
 @app.get("/api/info")
 async def info():
     # features: what an app may use (older servers lack the key)
-    return {"version": VERSION, "features": ["status", "connection", "machine", "multi"],
+    return {"version": VERSION, "features": ["status", "connection", "machine", "multi", "support_part"],
             "printers": PRINTER_INFO, "multi": MULTI_INFO}
 
 
@@ -446,10 +468,16 @@ def process_with_overrides(process: str, opts: dict, workdir: Path, extra: dict 
     return preset_with_changes(preset, changes, "process", workdir)
 
 
+PRIME_RANGE = (1, 200)             # mm³, what is accepted for "prime_volume"
+
+
 def parse_multi(text: str, machine: dict, vendor: str) -> dict | None:
     """The app's choice for a printer with several heads:
     {"heads": [{"filament", "color"} or null, ...], "map": {"1": 2, ...} (3MF: colour -> head) or "head": 2
-     (one colour), "tower": bool, "support_head": 3 or 0, "rotation": [x, y, z, w] or null}"""
+     (one colour), "tower": bool, "support_head": 3 or 0, "rotation": [x, y, z, w] or null}
+    Since 1.6, each may be missing (then as in 1.5): "prime_volume": mm³ per change of the head, null = profile;
+    "support_part": "all" or "interface" (the rest of the supports is printed by a head of the model);
+    "support_gap0": true = supports touch the model, only for an interface of another material"""
     if not text.strip():
         return None
     n = head_count(machine)
@@ -465,6 +493,10 @@ def parse_multi(text: str, machine: dict, vendor: str) -> dict | None:
         head, support = int(m.get("head") or 0), int(m.get("support_head") or 0)
         rot = [float(x) for x in m["rotation"]] if m.get("rotation") else None
         assert rot is None or len(rot) == 4
+        volume = None if m.get("prime_volume") is None else float(m["prime_volume"])
+        assert volume is None or math.isfinite(volume)
+        part, gap0 = m.get("support_part"), m.get("support_gap0", False)
+        assert part in (None, "all", "interface") and isinstance(gap0, bool)
     except (ValueError, KeyError, TypeError, AttributeError, AssertionError):
         raise bad("ungültige Angaben")
     for i, (h, f) in enumerate(zip(heads, files)):
@@ -475,10 +507,26 @@ def parse_multi(text: str, machine: dict, vendor: str) -> dict | None:
     for v in [*mapping.values(), *([head] if head else []), *([support] if support else [])]:
         if not 1 <= v <= n or not files[v - 1]:
             raise bad(f"Kopf {v} ist leer")
+    if gap0 and not (support and part == "interface" and other_material(files[support - 1], [files[v - 1] for v in {*mapping.values(), head} if v])):
+        raise bad("Abstand 0 mm geht nur bei „Nur Interface“ und anderem Material")
     spare = next(f for f in files if f)         # empty heads need some profile, they are never used
     return {"files": [f or spare for f in files], "map": mapping, "head": head, "support": support, "rotation": rot,
             "colours": multicolor.distinct_colours([(h or {}).get("color") or "#FFFFFF" for h in heads]),
-            "tower": bool(m.get("tower"))}
+            "tower": bool(m.get("tower")), "part": part, "gap0": gap0,
+            "volume": None if volume is None else min(max(volume, PRIME_RANGE[0]), PRIME_RANGE[1])}
+
+
+def multi_sets(heads: dict) -> tuple[dict, set]:
+    """parse_multi() -> (Orca settings, settings of these that win over those stored at an object of the 3MF).
+    The same as multiSettings() in slicer-settings.js."""
+    support = str(heads["support"])
+    sets = {"enable_prime_tower": "1" if heads["tower"] else "0",
+            "support_filament": "0" if heads["part"] == "interface" else support, "support_interface_filament": support}
+    if heads["volume"] is not None:
+        sets["prime_volume"] = f"{heads['volume']:g}"
+    if heads["gap0"]:           # what OrcaSlicer 2.5.3 recommends for an interface of support material (Tab.cpp)
+        sets.update({"support_top_z_distance": "0", "support_interface_spacing": "0", "support_interface_pattern": "rectilinear_interlaced"})
+    return sets, set(sets) if heads["part"] else set()
 
 
 PATH_CONFLICT = (155, -101)        # CLI_GCODE_PATH_CONFLICTS (-101, as an exit code 155): part and tower collide
@@ -534,8 +582,8 @@ async def slice_model(
     merged_machine = PROFILES.merged(preset)
     heads = parse_multi(multi, merged_machine, PROFILES.vendor_of(preset))
     if heads:
-        proc_sets["enable_prime_tower"] = "1" if heads["tower"] else "0"
-        proc_sets["support_filament"] = proc_sets["support_interface_filament"] = str(heads["support"])
+        head_sets, own_keys = multi_sets(heads)
+        proc_sets.update(head_sets)
 
     cleanup_jobs()
     job = uuid.uuid4().hex[:12]
@@ -554,7 +602,7 @@ async def slice_model(
         original = model_path.rename(work / "original.3mf")
         try:
             done = await asyncio.to_thread(multicolor.prepare, original, model_path, heads["map"],
-                                           PROCESS_SET_KEYS, heads["rotation"], bed_range(merged_machine))
+                                           PROCESS_SET_KEYS | own_keys, heads["rotation"], bed_range(merged_machine))
         except multicolor.ModelError as e:
             raise HTTPException(400, str(e))
         original.unlink()
