@@ -1,0 +1,490 @@
+[
+ {
+  "name": "Snapmaker U1",
+  "machine": "Snapmaker U1 (0.4 nozzle)",
+  "processes": [
+   "0.08 Extra Fine @Snapmaker U1 (0.4 nozzle)",
+   "0.08 High Quality @Snapmaker U1 (0.4 nozzle)",
+   "0.12 Fine @Snapmaker U1 (0.4 nozzle)",
+   "0.12 High Quality @Snapmaker U1 (0.4 nozzle)",
+   "0.16 High Quality @Snapmaker U1 (0.4 nozzle)",
+   "0.16 Optimal @Snapmaker U1 (0.4 nozzle)",
+   "0.20 Quality @Snapmaker U1 (0.4 nozzle)",
+   "0.20 Standard @Snapmaker U1 (0.4 nozzle)",
+   "0.20 Strength @Snapmaker U1 (0.4 nozzle)",
+   "0.20 Support @Snapmaker U1 (0.4 nozzle)",
+   "0.20 Support W @Snapmaker U1 (0.4 nozzle)",
+   "0.24 Draft @Snapmaker U1 (0.4 nozzle)",
+   "0.25 Benchy @Snapmaker U1 (0.4 nozzle)",
+   "0.28 Extra Draft @Snapmaker U1 (0.4 nozzle)"
+  ],
+  "filaments": [
+   "Generic PETG @U1 0.4 nozzle",
+   "Generic PETG HF @U1 0.4 nozzle",
+   "Generic PETG-CF @U1 0.4 nozzle",
+   "Generic PLA @U1 0.4 nozzle",
+   "Generic PLA High Speed @U1 0.4 nozzle",
+   "Generic PLA Silk @U1 0.4 nozzle",
+   "Generic PLA-CF @U1 0.4 nozzle",
+   "Generic TPU @U1 0.4 nozzle",
+   "Fiberon ASA-CF08 @Snapmaker U1",
+   "Fiberon PA6-CF20 @Snapmaker U1",
+   "Fiberon PA12-CF10 @Snapmaker U1",
+   "Fiberon PA612-ESD @Snapmaker U1",
+   "Fiberon PETG-ESD @Snapmaker U1",
+   "Fiberon PPS-GF20 @Snapmaker U1",
+   "Panchroma CoPE @Snapmaker U1",
+   "Panchroma PLA @Snapmaker U1",
+   "Panchroma PLA Celestial @Snapmaker U1",
+   "Panchroma PLA Galaxy @Snapmaker U1",
+   "Panchroma PLA Glow @Snapmaker U1",
+   "Panchroma PLA Luminous @Snapmaker U1",
+   "Panchroma PLA Marble @Snapmaker U1",
+   "Panchroma PLA Matte @Snapmaker U1",
+   "Panchroma PLA Metallic @Snapmaker U1",
+   "Panchroma PLA Neon @Snapmaker U1",
+   "Panchroma PLA Satin @Snapmaker U1",
+   "Panchroma PLA Silk @Snapmaker U1",
+   "Panchroma PLA Starlight @Snapmaker U1",
+   "Panchroma PLA Temp Shift @Snapmaker U1",
+   "Panchroma PLA Translucent @Snapmaker U1",
+   "Panchroma PLA UV Shift @Snapmaker U1",
+   "PolyLite CosPLA @Snapmaker U1",
+   "PolyLite PETG @Snapmaker U1",
+   "PolyLite PETG Translucent @Snapmaker U1",
+   "PolyLite PLA @Snapmaker U1",
+   "PolyLite PLA Galaxy @Snapmaker U1",
+   "PolyLite PLA Glow @Snapmaker U1",
+   "PolyLite PLA Luminous @Snapmaker U1",
+   "PolyLite PLA Neon @Snapmaker U1",
+   "PolyLite PLA Pro @Snapmaker U1",
+   "PolyLite PLA Pro Metallic @Snapmaker U1",
+   "PolyLite PLA Starlight @Snapmaker U1",
+   "PolyLite PLA Translucent @Snapmaker U1",
+   "Polymaker General PLA Family @U1",
+   "Polymaker HT-PLA @Snapmaker U1",
+   "Polymaker HT-PLA-GF @Snapmaker U1",
+   "Polymaker PETG @Snapmaker U1",
+   "Polymaker PETG Galaxy @Snapmaker U1",
+   "Polymaker PLA @Snapmaker U1",
+   "Polymaker PLA Pro @Snapmaker U1",
+   "Polymaker PLA Pro Metallic @Snapmaker U1",
+   "Polymaker Silk PLA Family @U1",
+   "Polymaker Tough PLA Family @U1",
+   "PolyTerra PLA @Snapmaker U1",
+   "PolyTerra PLA Marble @Snapmaker U1",
+   "PolyTerra PLA+ @Snapmaker U1",
+   "Snapmaker ABS @U1",
+   "Snapmaker ABS Benchy @U1",
+   "Snapmaker ASA @U1",
+   "Snapmaker Breakaway Support For PLA @U1",
+   "Snapmaker PA-CF @U1",
+   "Snapmaker PET @U1",
+   "Snapmaker PETG @U1",
+   "Snapmaker PETG HF @U1 0.4 nozzle",
+   "Snapmaker PETG Translucent @U1 0.4 nozzle",
+   "Snapmaker PETG-CF @U1",
+   "Snapmaker PLA @U1",
+   "Snapmaker PLA Basic @U1",
+   "Snapmaker PLA Eco @U1",
+   "Snapmaker PLA Full Spectrum @U1 0.4 nozzle",
+   "Snapmaker PLA Glow @U1 0.4 nozzle",
+   "Snapmaker PLA Lite @U1",
+   "Snapmaker PLA Matte @U1",
+   "Snapmaker PLA Metal @U1",
+   "Snapmaker PLA Silk @U1",
+   "Snapmaker PLA SnapSpeed @U1",
+   "Snapmaker PLA Translucent @U1 0.4 nozzle",
+   "Snapmaker PLA Wood @U1 0.4 nozzle",
+   "Snapmaker PLA-CF @U1 0.4 nozzle",
+   "Snapmaker PVA @U1",
+   "Snapmaker TPE @U1",
+   "Snapmaker TPU 90A @U1",
+   "Snapmaker TPU 95A @U1",
+   "Snapmaker TPU 95A HF @U1",
+   "Snapmaker TPU @U1",
+   "Snapmaker TPU High-Flow @U1"
+  ],
+  "default_process": "0.20 Standard @Snapmaker U1 (0.4 nozzle)",
+  "default_filament": "Generic PETG @U1 0.4 nozzle",
+  "thumbnails": [
+   [
+    48,
+    48,
+    "PNG"
+   ],
+   [
+    300,
+    300,
+    "PNG"
+   ]
+  ],
+  "bed": [
+   270.0,
+   270.0,
+   270.05
+  ],
+  "shells": {
+   "0.08 Extra Fine @Snapmaker U1 (0.4 nozzle)": [
+    9,
+    7,
+    0.8,
+    0.0
+   ],
+   "0.08 High Quality @Snapmaker U1 (0.4 nozzle)": [
+    9,
+    7,
+    0.8,
+    0.0
+   ],
+   "0.12 Fine @Snapmaker U1 (0.4 nozzle)": [
+    5,
+    5,
+    0.6,
+    0.0
+   ],
+   "0.12 High Quality @Snapmaker U1 (0.4 nozzle)": [
+    5,
+    5,
+    0.6,
+    0.0
+   ],
+   "0.16 High Quality @Snapmaker U1 (0.4 nozzle)": [
+    6,
+    4,
+    1.0,
+    0.0
+   ],
+   "0.16 Optimal @Snapmaker U1 (0.4 nozzle)": [
+    6,
+    4,
+    1.0,
+    0.0
+   ],
+   "0.20 Quality @Snapmaker U1 (0.4 nozzle)": [
+    5,
+    3,
+    1.0,
+    0.0
+   ],
+   "0.20 Standard @Snapmaker U1 (0.4 nozzle)": [
+    5,
+    3,
+    1.0,
+    0.0
+   ],
+   "0.20 Strength @Snapmaker U1 (0.4 nozzle)": [
+    5,
+    3,
+    1.0,
+    0.0
+   ],
+   "0.20 Support @Snapmaker U1 (0.4 nozzle)": [
+    5,
+    3,
+    1.0,
+    0.0
+   ],
+   "0.20 Support W @Snapmaker U1 (0.4 nozzle)": [
+    5,
+    3,
+    1.0,
+    0.0
+   ],
+   "0.24 Draft @Snapmaker U1 (0.4 nozzle)": [
+    4,
+    3,
+    1.0,
+    0.0
+   ],
+   "0.25 Benchy @Snapmaker U1 (0.4 nozzle)": [
+    3,
+    2,
+    0.5,
+    0.0
+   ],
+   "0.28 Extra Draft @Snapmaker U1 (0.4 nozzle)": [
+    4,
+    3,
+    1.0,
+    0.0
+   ]
+  },
+  "heads": 4,
+  "bed_type": "Textured PEI Plate",
+  "filament_types": {
+   "Generic PETG @U1 0.4 nozzle": "PETG",
+   "Generic PETG HF @U1 0.4 nozzle": "PETG",
+   "Generic PETG-CF @U1 0.4 nozzle": "PETG-CF",
+   "Generic PLA @U1 0.4 nozzle": "PLA",
+   "Generic PLA High Speed @U1 0.4 nozzle": "PLA",
+   "Generic PLA Silk @U1 0.4 nozzle": "PLA",
+   "Generic PLA-CF @U1 0.4 nozzle": "PLA-CF",
+   "Generic TPU @U1 0.4 nozzle": "TPU",
+   "Fiberon ASA-CF08 @Snapmaker U1": "ASA",
+   "Fiberon PA6-CF20 @Snapmaker U1": "PA6-CF",
+   "Fiberon PA12-CF10 @Snapmaker U1": "PA-CF",
+   "Fiberon PA612-ESD @Snapmaker U1": "PA-CF",
+   "Fiberon PETG-ESD @Snapmaker U1": "PETG",
+   "Fiberon PPS-GF20 @Snapmaker U1": "ABS",
+   "Panchroma CoPE @Snapmaker U1": "PLA",
+   "Panchroma PLA @Snapmaker U1": "PLA",
+   "Panchroma PLA Celestial @Snapmaker U1": "PLA",
+   "Panchroma PLA Galaxy @Snapmaker U1": "PLA",
+   "Panchroma PLA Glow @Snapmaker U1": "PLA",
+   "Panchroma PLA Luminous @Snapmaker U1": "PLA",
+   "Panchroma PLA Marble @Snapmaker U1": "PLA",
+   "Panchroma PLA Matte @Snapmaker U1": "PLA",
+   "Panchroma PLA Metallic @Snapmaker U1": "PLA",
+   "Panchroma PLA Neon @Snapmaker U1": "PLA",
+   "Panchroma PLA Satin @Snapmaker U1": "PLA",
+   "Panchroma PLA Silk @Snapmaker U1": "PLA",
+   "Panchroma PLA Starlight @Snapmaker U1": "PLA",
+   "Panchroma PLA Temp Shift @Snapmaker U1": "PLA",
+   "Panchroma PLA Translucent @Snapmaker U1": "PLA",
+   "Panchroma PLA UV Shift @Snapmaker U1": "PLA",
+   "PolyLite CosPLA @Snapmaker U1": "PLA",
+   "PolyLite PETG @Snapmaker U1": "PETG",
+   "PolyLite PETG Translucent @Snapmaker U1": "PETG",
+   "PolyLite PLA @Snapmaker U1": "PLA",
+   "PolyLite PLA Galaxy @Snapmaker U1": "PLA",
+   "PolyLite PLA Glow @Snapmaker U1": "PLA",
+   "PolyLite PLA Luminous @Snapmaker U1": "PLA",
+   "PolyLite PLA Neon @Snapmaker U1": "PLA",
+   "PolyLite PLA Pro @Snapmaker U1": "PLA",
+   "PolyLite PLA Pro Metallic @Snapmaker U1": "PLA",
+   "PolyLite PLA Starlight @Snapmaker U1": "PLA",
+   "PolyLite PLA Translucent @Snapmaker U1": "PLA",
+   "Polymaker General PLA Family @U1": "PLA",
+   "Polymaker HT-PLA @Snapmaker U1": "PLA",
+   "Polymaker HT-PLA-GF @Snapmaker U1": "PLA",
+   "Polymaker PETG @Snapmaker U1": "PETG",
+   "Polymaker PETG Galaxy @Snapmaker U1": "PETG",
+   "Polymaker PLA @Snapmaker U1": "PLA",
+   "Polymaker PLA Pro @Snapmaker U1": "PLA",
+   "Polymaker PLA Pro Metallic @Snapmaker U1": "PLA",
+   "Polymaker Silk PLA Family @U1": "PLA",
+   "Polymaker Tough PLA Family @U1": "PLA",
+   "PolyTerra PLA @Snapmaker U1": "PLA",
+   "PolyTerra PLA Marble @Snapmaker U1": "PLA",
+   "PolyTerra PLA+ @Snapmaker U1": "PLA",
+   "Snapmaker ABS @U1": "ABS",
+   "Snapmaker ABS Benchy @U1": "ABS",
+   "Snapmaker ASA @U1": "ASA",
+   "Snapmaker Breakaway Support For PLA @U1": "PLA",
+   "Snapmaker PA-CF @U1": "PA-CF",
+   "Snapmaker PET @U1": "PET",
+   "Snapmaker PETG @U1": "PETG",
+   "Snapmaker PETG HF @U1 0.4 nozzle": "PETG",
+   "Snapmaker PETG Translucent @U1 0.4 nozzle": "PETG",
+   "Snapmaker PETG-CF @U1": "PETG-CF",
+   "Snapmaker PLA @U1": "PLA",
+   "Snapmaker PLA Basic @U1": "PLA",
+   "Snapmaker PLA Eco @U1": "PLA",
+   "Snapmaker PLA Full Spectrum @U1 0.4 nozzle": "PLA",
+   "Snapmaker PLA Glow @U1 0.4 nozzle": "PLA",
+   "Snapmaker PLA Lite @U1": "PLA",
+   "Snapmaker PLA Matte @U1": "PLA",
+   "Snapmaker PLA Metal @U1": "PLA",
+   "Snapmaker PLA Silk @U1": "PLA",
+   "Snapmaker PLA SnapSpeed @U1": "PLA",
+   "Snapmaker PLA Translucent @U1 0.4 nozzle": "PLA",
+   "Snapmaker PLA Wood @U1 0.4 nozzle": "PLA",
+   "Snapmaker PLA-CF @U1 0.4 nozzle": "PLA-CF",
+   "Snapmaker PVA @U1": "PVA",
+   "Snapmaker TPE @U1": "TPU",
+   "Snapmaker TPU 90A @U1": "TPU",
+   "Snapmaker TPU 95A @U1": "TPU",
+   "Snapmaker TPU 95A HF @U1": "TPU",
+   "Snapmaker TPU @U1": "TPU",
+   "Snapmaker TPU High-Flow @U1": "TPU"
+  },
+  "tower": true,
+  "area": [
+   0.5,
+   1.0,
+   270.5,
+   271.0
+  ]
+ },
+ {
+  "name": "CORE One INDX 4T",
+  "machine": "Prusa CORE One INDX 4T HF 0.4 nozzle",
+  "processes": [
+   "0.10mm Fine @Prusa CORE One INDX HF 0.4",
+   "0.15mm Detail @Prusa CORE One INDX HF 0.4",
+   "0.20mm Balanced @Prusa CORE One INDX HF 0.4",
+   "0.25mm Draft @Prusa CORE One INDX HF 0.4"
+  ],
+  "filaments": [
+   "Generic ABS @Prusa CORE One INDX",
+   "Generic PETG @Prusa CORE One INDX",
+   "Generic PLA @Prusa CORE One INDX",
+   "Generic PLA Silk @Prusa CORE One INDX",
+   "Prusament PETG @Prusa CORE One INDX",
+   "Prusament PLA @Prusa CORE One INDX"
+  ],
+  "default_process": "0.20mm Balanced @Prusa CORE One INDX HF 0.4",
+  "default_filament": "Generic PLA @Prusa CORE One INDX",
+  "thumbnails": [
+   [
+    16,
+    16,
+    "QOI"
+   ],
+   [
+    313,
+    173,
+    "QOI"
+   ],
+   [
+    480,
+    240,
+    "QOI"
+   ],
+   [
+    380,
+    285,
+    "PNG"
+   ]
+  ],
+  "bed": [
+   248.0,
+   205.0,
+   270.0
+  ],
+  "shells": {
+   "0.10mm Fine @Prusa CORE One INDX HF 0.4": [
+    9,
+    7,
+    0.7,
+    0.5
+   ],
+   "0.15mm Detail @Prusa CORE One INDX HF 0.4": [
+    6,
+    5,
+    0.7,
+    0.5
+   ],
+   "0.20mm Balanced @Prusa CORE One INDX HF 0.4": [
+    5,
+    3,
+    0.7,
+    0.5
+   ],
+   "0.25mm Draft @Prusa CORE One INDX HF 0.4": [
+    4,
+    3,
+    0.7,
+    0.5
+   ]
+  },
+  "heads": 4,
+  "bed_type": "Textured PEI Plate",
+  "filament_types": {
+   "Generic ABS @Prusa CORE One INDX": "ABS",
+   "Generic PETG @Prusa CORE One INDX": "PETG",
+   "Generic PLA @Prusa CORE One INDX": "PLA",
+   "Generic PLA Silk @Prusa CORE One INDX": "PLA",
+   "Prusament PETG @Prusa CORE One INDX": "PETG",
+   "Prusament PLA @Prusa CORE One INDX": "PLA"
+  },
+  "tower": false,
+  "area": [
+   0.0,
+   0.0,
+   248.0,
+   205.0
+  ]
+ },
+ {
+  "name": "CORE One INDX 8T",
+  "machine": "Prusa CORE One INDX 8T HF 0.4 nozzle",
+  "processes": [
+   "0.10mm Fine @Prusa CORE One INDX HF 0.4",
+   "0.15mm Detail @Prusa CORE One INDX HF 0.4",
+   "0.20mm Balanced @Prusa CORE One INDX HF 0.4",
+   "0.25mm Draft @Prusa CORE One INDX HF 0.4"
+  ],
+  "filaments": [
+   "Generic ABS @Prusa CORE One INDX",
+   "Generic PETG @Prusa CORE One INDX",
+   "Generic PLA @Prusa CORE One INDX",
+   "Generic PLA Silk @Prusa CORE One INDX",
+   "Prusament PETG @Prusa CORE One INDX",
+   "Prusament PLA @Prusa CORE One INDX"
+  ],
+  "default_process": "0.20mm Balanced @Prusa CORE One INDX HF 0.4",
+  "default_filament": "Generic PLA @Prusa CORE One INDX",
+  "thumbnails": [
+   [
+    16,
+    16,
+    "QOI"
+   ],
+   [
+    313,
+    173,
+    "QOI"
+   ],
+   [
+    480,
+    240,
+    "QOI"
+   ],
+   [
+    380,
+    285,
+    "PNG"
+   ]
+  ],
+  "bed": [
+   248.0,
+   205.0,
+   270.0
+  ],
+  "shells": {
+   "0.10mm Fine @Prusa CORE One INDX HF 0.4": [
+    9,
+    7,
+    0.7,
+    0.5
+   ],
+   "0.15mm Detail @Prusa CORE One INDX HF 0.4": [
+    6,
+    5,
+    0.7,
+    0.5
+   ],
+   "0.20mm Balanced @Prusa CORE One INDX HF 0.4": [
+    5,
+    3,
+    0.7,
+    0.5
+   ],
+   "0.25mm Draft @Prusa CORE One INDX HF 0.4": [
+    4,
+    3,
+    0.7,
+    0.5
+   ]
+  },
+  "heads": 8,
+  "bed_type": "Textured PEI Plate",
+  "filament_types": {
+   "Generic ABS @Prusa CORE One INDX": "ABS",
+   "Generic PETG @Prusa CORE One INDX": "PETG",
+   "Generic PLA @Prusa CORE One INDX": "PLA",
+   "Generic PLA Silk @Prusa CORE One INDX": "PLA",
+   "Prusament PETG @Prusa CORE One INDX": "PETG",
+   "Prusament PLA @Prusa CORE One INDX": "PLA"
+  },
+  "tower": false,
+  "area": [
+   0.0,
+   0.0,
+   248.0,
+   205.0
+  ]
+ }
+]

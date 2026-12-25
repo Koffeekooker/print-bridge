@@ -514,7 +514,18 @@ async def main():
             start = (await page.evaluate(on), await page.input_value('#lsWalls'), await page.is_disabled('[data-lshead="1:4"]'),
                      await page.is_disabled('#lsSlice'), await page.eval_on_selector('[data-lstower=on]', "e => e.classList.contains('on')"),
                      'aus der Datei' in await page.inner_text('#lsFileHint'))
-            check(start == ('1:1,2:2,sup:2', '2', True, True, True, True), 'Snapmaker U1: Köpfe vom Drucker, Farben zugeordnet, Werte der Datei, Turm an', start)
+            check(start == ('1:1,2:2,sup:2', '2', True, False, True, True), 'Snapmaker U1: Köpfe vom Drucker, Farben zugeordnet, Werte der Datei, Turm an', start)
+            # version 29: sliced on the phone, the same G-code as from the server. First with supports on a head of their own
+            def same(a, b):
+                """equal but for rounding in the last digit (as in slicer/tests/tolerance.py): (ok, lines, lines, lines that differ)"""
+                a, b, num = moves(a), moves(b), re.compile(r'([A-Z])(-?\d*\.?\d+)')
+                diff = [(num.findall(x), num.findall(y)) for x, y in zip(a, b) if x != y]
+                near = all([k for k, _ in x] == [k for k, _ in y] and all(abs(float(u) - float(v)) < (.000011 if k == 'E' else .0011) for (k, u), (_, v) in zip(x, y)) for x, y in diff)
+                return len(a) == len(b) and near and len(diff) <= 3 + len(a) // 20000, len(a), len(b), len(diff)
+            await page.click('[data-lshead="sup:1"]')
+            res = same(await gcode_of('#lsSlice'), await gcode_of('#lsMac'))
+            check(res[0] and res[1] > 5000, 'Snapmaker U1: bemalte 3MF mit Stützen hier gesliced = Server', res)
+            await page.click('#lsAgain')
             await page.click('[data-lssup="off"]')
             await page.click('[data-lshead="1:3"]')
             tint = await page.evaluate("(() => { const s = new Set(); window.__stlviewer.scene.traverse(o => { const c = o.isMesh && o.geometry.attributes.color; if (c) s.add([c.getX(0), c.getY(0), c.getZ(0)].map(v => v.toFixed(1)).join('/')); }); return [...s].join(' '); })()")
@@ -525,6 +536,10 @@ async def main():
             thumbs = re.findall(r'^; thumbnail(?:_QOI|_PNG)? begin (\d+x\d+)', g27, re.M)
             check(used == [2, 3] and 'Turm' in table and '; wall_loops = 2' in g27 and ';TYPE:Support' not in g27 and thumbs == ['48x48', '300x300'] and '1.0/1.0/1.0' in tint,
                   'Snapmaker U1: 3MF am Server, Farbe 1 auf Kopf 3, Turm, Vorschaubilder, Modell in Farbe der Köpfe', f'{used} "{table}" {thumbs} {tint}')
+            here = await gcode_of('#lsSlice')                         # preview and print below use this one
+            table2 = await page.evaluate("document.getElementById('lsSum').textContent")
+            thumbs2 = re.findall(r'^; thumbnail(?:_QOI|_PNG)? begin (\d+x\d+)', here, re.M)
+            check(same(here, g27)[0] and table2 == table and thumbs2 == thumbs, 'Snapmaker U1: 3MF mit Turm hier gesliced = Server, gleiche Angaben', f'{same(here, g27)} "{table2}" {thumbs2}')
             await page.click('#lsPreview')
             await page.wait_for_selector('#gcPrev.show', timeout=20000)
             lay = await page.inner_text('#gcLayer')
@@ -575,6 +590,20 @@ async def main():
             check(';TYPE:Prime tower' not in g27, 'Reinigungsturm aus')
             await page.click('#lsAgain')
             await page.click('#lsLoad')
+            # two parts: the layout of the file is kept, or arranged anew if one stands where the prime tower goes
+            for x, y, text in ((100, 100, 'Anordnung der Datei'), (30, 225, 'neu angeordnet')):
+                pair = tmp / f'paar{x}.3mf'
+                make_3mf(pair, items=((60, 60), (x, y)))
+                await page.set_input_files('#fileInput', str(pair))
+                await page.wait_for_function(f"document.getElementById('fileName').textContent.includes('paar{x}')", timeout=30000)
+                if not await page.evaluate("document.getElementById('sheetPrint').classList.contains('open')"): await page.click('#bPrint')
+                await page.wait_for_timeout(600)
+                await page.wait_for_selector('[data-lshead="1:3"]:not(:disabled)', timeout=20000)
+                a = await gcode_of('#lsSlice')
+                new = 'neu angeordnet' in await page.inner_text('#toast')
+                res = same(a, await gcode_of('#lsMac'))
+                check(res[0] and new == (x == 30), f'Snapmaker U1: zwei Teile hier gesliced = Server, {text}', f'{res} {new}')
+                await page.click('#lsAgain')
             for n in (4, 8):
                 await page.select_option('#lsPrn', f'mac:Prusa CORE One INDX {n}T HF 0.4 nozzle')
                 await page.click('#lsHeadsLink')
@@ -588,8 +617,18 @@ async def main():
                 grams = re.search(r'^; filament used \[mm\] = (.*)', g27, re.M)[1].split(', ')
                 check([i + 1 for i, x in enumerate(grams) if float(x) > 0] == [1, n] and ';TYPE:Prime tower' not in g27
                       and f'; printer_settings_id = Prusa CORE One INDX {n}T HF 0.4 nozzle' in g27, f'CORE One INDX {n}T: Köpfe eingetragen, Köpfe 1 und {n}, ohne Turm', grams)
+                res = same(await gcode_of('#lsSlice'), g27)
+                check(res[0], f'CORE One INDX {n}T: hier gesliced = Server', res)
                 await page.click('#lsAgain')
                 await page.click('#lsLoad')                    # changed values would ask when switching the printer
+            await page.click('#bPrint'); await page.wait_for_timeout(300)
+            await load_model()                               # an STL on one head
+            await page.click('#bPrint')
+            await page.wait_for_selector('[data-lshead="0:8"]:not(:disabled)')
+            await page.click('[data-lshead="0:8"]')
+            res = same(await gcode_of('#lsSlice'), await gcode_of('#lsMac'))
+            check(res[0], 'CORE One INDX 8T: STL auf Kopf 8 hier gesliced = Server', res)
+            await page.click('#lsAgain')
             await page.select_option('#lsPrn', 'coreone')
             await page.click('#bPrint'); await page.wait_for_timeout(300)
             await load_model()

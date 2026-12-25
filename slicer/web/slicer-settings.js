@@ -165,12 +165,19 @@ export function normalize(settings) {
 
 const num = v => String(Number(Number(v).toFixed(4)));
 
+/** Printers with several heads (Snapmaker U1, CORE One INDX), described like in the server's /api/info */
+export const multiPrinters = async () => (await loadPack()).multi || [];
+/** the settings this file sends, for a 3MF: its own values for them are dropped (PROCESS_SET_KEYS of the server) */
+export const PROCESS_KEYS = ['wall_loops', 'brim_type', 'brim_width', 'brim_object_gap', 'sparse_infill_density',
+  'sparse_infill_pattern', 'enable_support', 'support_type', 'support_style', 'support_threshold_angle',
+  'support_on_build_plate_only', 'top_shell_layers', 'top_shell_thickness', 'bottom_shell_layers', 'bottom_shell_thickness'];
+
 // Phone settings -> Orca settings ("key=value", like --set on Orca's command line).
 // Always all of them, exactly as in the reference tests (slicer-tests/scripts/mini.sh --app).
 export function orcaSettings(settings) {
   const s = normalize(settings);
   const sets = [
-    `curr_bed_type=${PRINTERS[s.printer].bedType}`,
+    `curr_bed_type=${settings.bedType || PRINTERS[s.printer].bedType}`,
     `wall_loops=${Math.round(s.walls)}`,
     `brim_type=${s.brimWidth > 0 ? 'outer_only' : 'no_brim'}`,
     `brim_width=${num(s.brimWidth > 0 ? s.brimWidth : 5)}`,
@@ -257,7 +264,7 @@ export function parseStats(tail) {
   const get = re => (tail.match(re) || [])[1];
   return {
     time: get(/^; estimated printing time \(normal mode\) = (.+)$/m),
-    filamentMm: Number(get(/^; filament used \[mm\] = ([\d.]+)/m)) || null,
+    filamentMm: Number((get(/^; filament used \[mm\] = ([\d., ]+)/m) || '').split(',').reduce((a, v) => a + Number(v), 0)) || null,
     filamentG: Number(get(/^; total filament used \[g\] = ([\d.]+)/m)) || null,
     layers: Number(get(/^; total layers count = (\d+)/m)) || null,
     bedFirst: Number(get(/^; hot_plate_temp_initial_layer = (\d+)/m)) || null,

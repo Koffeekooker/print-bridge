@@ -177,6 +177,7 @@ set(MINISLICER_LIBSLIC3R_SOURCES
     FilamentGroupUtils.cpp
     MultiNozzleUtils.cpp
     GCode/ToolOrderUtils.cpp
+    FlushVolCalc.cpp
     FlushVolPredictor.cpp
     Triangulation.cpp
     Format/3mf.cpp

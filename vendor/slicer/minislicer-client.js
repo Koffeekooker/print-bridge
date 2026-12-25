@@ -5,9 +5,12 @@
 //  responsive. (A wrapper worker would need nested workers, which the
 //  Claude app's browser does not start and which slow TBB down.)
 //
-//    const r = await slice({ stl, name, settings, thumbnails, onProgress });
+//    const r = await slice({ stl, name, settings, thumbnails, multi, onProgress });
 //    // thumbnails = [{ w, h, rgba }]: RGBA rows bottom-up, for the printer display
 //    // r = { gcode: Uint8Array, stats, seconds }
+//    // a printer with several heads: multi = { printer, process, filaments: [profile per head], colours: ['#rrggbb' per head],
+//    //   head: for an STL, model3mf + keepLayout: for a prepared 3MF, tower, support: head or 0 }
+//    //   r has towerG and rearranged, too; err.collision: parts and prime tower collide
 //    cancelSlice();   // the running slice() rejects with err.canceled
 // =====================================================================
 import createMiniSlicer from './minislicer.js';
@@ -48,22 +51,28 @@ function start(M, args) {
   return rc;
 }
 
-export async function slice({ stl, name = 'model.stl', settings = {}, threads = 0, thumbnails = [], onProgress } = {}) {
+export async function slice({ stl, name = 'model.stl', settings = {}, threads = 0, thumbnails = [], multi = null, onProgress } = {}) {
   if (job) throw new Error('busy');
   const log = [];
   job = { log };
   try {
     const t0 = performance.now();
     const { M, index } = await initSlicer();
-    const names = presetNames(settings);
+    const names = multi || presetNames(settings);
     const file = n => { if (!index[n]) throw new Error('profile missing: ' + n); return `${PROFILES}/${index[n]}`; };
     // Orca names the object after the file (M486 labels), so keep the user's file name
     const input = '/work/' + name.replace(/[\\/]/g, '_');
     const output = '/work/out.gcode';
-    M.FS.writeFile(input, new Uint8Array(stl));
+    M.FS.writeFile(input, multi?.model3mf || new Uint8Array(stl));
     const args = ['minislicer', '--printer', file(names.printer), '--process', file(names.process),
-                  '--filament', file(names.filament)];
+                  ...(multi?.filaments || [names.filament]).flatMap(f => ['--filament', file(f)])];
     for (const kv of orcaSettings(settings)) args.push('--set', kv);
+    if (multi) {
+      for (const kv of [`enable_prime_tower=${multi.tower ? 1 : 0}`, `support_filament=${multi.support}`,
+                        `support_interface_filament=${multi.support}`, `filament_colour=${multi.colours.join(';')}`]) args.push('--set', kv);
+      // 2: keep the layout of the file unless parts and tower collide
+      args.push(...(multi.model3mf ? ['--arrange', multi.keepLayout ? '2' : '1'] : ['--filament-id', String(multi.head)]));
+    }
     if (threads > 0) args.push('--threads', String(threads));
     const thumbDir = '/work/thumbs';
     if (thumbnails.length) {
@@ -80,11 +89,13 @@ export async function slice({ stl, name = 'model.stl', settings = {}, threads = 
     M.FS.unlink(input);
     for (const { w, h } of thumbnails) M.FS.unlink(`${thumbDir}/${w}x${h}.rgba`);
     if (rc === 3) throw Object.assign(new Error('canceled'), { canceled: true });
+    if (rc === 4) throw Object.assign(new Error(log.filter(l => l.startsWith('error')).join('\n')), { collision: true });
     if (rc !== 0) throw Object.assign(new Error(log.filter(l => l.startsWith('error')).join('\n') || 'slicing failed (' + rc + ')'), { log });
     const gcode = M.FS.readFile(output);
     M.FS.unlink(output);
-    const tail = new TextDecoder().decode(gcode.subarray(Math.max(0, gcode.length - 60000)));
-    return { gcode, stats: parseStats(tail), seconds: (performance.now() - t0) / 1000 };
+    const tail = new TextDecoder().decode(gcode.subarray(Math.max(0, gcode.length - (multi ? 200000 : 60000))));
+    return { gcode, stats: parseStats(tail), seconds: (performance.now() - t0) / 1000,
+             towerG: Number(log.find(l => l.startsWith('tower_g '))?.slice(8)) || 0, rearranged: log.includes('rearranged') };
   } finally {
     job = null;
   }

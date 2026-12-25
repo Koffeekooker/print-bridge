@@ -42,8 +42,8 @@ Then edit `config.toml` (`open -e config.toml`):
 | Prusa MK3.9S | `Prusa MK3.9S 0.4 nozzle` |
 | Prusa MK4 | `Prusa MK4 0.4 nozzle` |
 | Voron 0 | `Voron 0.1 0.4 nozzle` |
-| Snapmaker U1 (server only) | `Snapmaker U1 (0.4 nozzle)` |
-| Prusa CORE One INDX, 4 or 8 tools (server only) | `Prusa CORE One INDX 4T HF 0.4 nozzle`, `Prusa CORE One INDX 8T HF 0.4 nozzle` |
+| Snapmaker U1 | `Snapmaker U1 (0.4 nozzle)` |
+| Prusa CORE One INDX, 4 or 8 tools | `Prusa CORE One INDX 4T HF 0.4 nozzle`, `Prusa CORE One INDX 8T HF 0.4 nozzle` |
 
 Restart the service and test everything:
 
@@ -97,7 +97,7 @@ thumbnails for the printer display; the app renders them (sizes from `/api/info`
 and sends them along as `thumbs`; `thumbnails.py` encodes them like Orca (QOI/PNG) and inserts them behind
 the G-code header.
 
-**Several heads** (`multicolor.py`): for the Snapmaker U1 and the CORE One INDX the app sends the original 3MF and, in `multi`,
+**Several heads** (`multicolor.py`; the same steps for slicing on the phone are in `src/prepare-3mf.js` of the STL Viewer repository): for the Snapmaker U1 and the CORE One INDX the app sends the original 3MF and, in `multi`,
 the filament profile and colour of each head, the head for each colour of the file, the rotation, the prime tower on/off and the head
 for supports (`parse_multi`). The server changes a copy of the 3MF: head numbers (also of painted triangles), rotation, and it
 removes settings the app sends itself, because settings stored at an object win over the profile. Several copies keep their

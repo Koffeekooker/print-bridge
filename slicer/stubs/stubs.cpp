@@ -79,6 +79,39 @@ void delete_temp_file(const std::string &) {}
 bool texture_displacement_layers_from_json(const std::string &, std::vector<TextureDisplacementLayer> &, TextureDisplacementOptions &) { return false; }
 } // namespace Slic3r
 
+// ---- RGB2HSV, copied from OrcaSlicer 2.5.3 src/slic3r/Utils/ColorSpaceConvert.cpp (for FlushVolCalc.cpp) ----
+#include "slic3r/Utils/ColorSpaceConvert.hpp"
+#include <algorithm>
+#include <cmath>
+void RGB2HSV(float r, float g, float b, float* h, float* s, float* v)
+{
+    float Cmax = std::max(std::max(r, g), b);
+    float Cmin = std::min(std::min(r, g), b);
+    float delta = Cmax - Cmin;
+
+    if (std::abs(delta) < 0.001) {
+        *h = 0.f;
+    }
+    else if (Cmax == r) {
+        *h = 60.f * fmod((g - b) / delta, 6.f);
+    }
+    else if (Cmax == g) {
+        *h = 60.f * ((b - r) / delta + 2);
+    }
+    else {
+        *h = 60.f * ((r - g) / delta + 4);
+    }
+
+    if (std::abs(Cmax) < 0.001) {
+        *s = 0.f;
+    }
+    else {
+        *s = delta / Cmax;
+    }
+
+    *v = Cmax;
+}
+
 #ifdef __EMSCRIPTEN__
 // Emscripten's libc has no pthread_setname_np; Orca only uses it to name worker threads (Thread.cpp).
 #include <pthread.h>

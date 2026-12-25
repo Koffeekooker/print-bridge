@@ -106,7 +106,7 @@ option(MINISLICER_CRMATH "use the correctly rounded math functions" ON)
 option(MINISLICER_PROFILING "WebAssembly: keep function names (debugging, +size)" OFF)
 
 # Command line front end (native) / browser module (WebAssembly)
-add_executable(minislicer cli/minislicer.cpp cli/cli_config.cpp cli/debug_dump.cpp)
+add_executable(minislicer cli/minislicer.cpp cli/cli_config.cpp cli/plate.cpp cli/debug_dump.cpp)
 if (MINISLICER_CRMATH)
     target_sources(minislicer PRIVATE $<TARGET_OBJECTS:crmath>)
 endif ()

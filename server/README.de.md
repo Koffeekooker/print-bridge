@@ -99,7 +99,7 @@ Namen für `machine`, die auch die App kennt:
 | Prusa MK4 | `Prusa MK4 0.4 nozzle` |
 | Voron 0 | `Voron 0.1 0.4 nozzle` |
 | Snapmaker U1 (nur am Server) | `Snapmaker U1 (0.4 nozzle)` |
-| Prusa CORE One INDX, 4 oder 8 Köpfe (nur am Server) | `Prusa CORE One INDX 4T HF 0.4 nozzle`, `Prusa CORE One INDX 8T HF 0.4 nozzle` |
+| Prusa CORE One INDX, 4 oder 8 Köpfe | `Prusa CORE One INDX 4T HF 0.4 nozzle`, `Prusa CORE One INDX 8T HF 0.4 nozzle` |
 
 Speichern, dann den Server neu starten und testen:
 

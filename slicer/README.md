@@ -23,9 +23,10 @@ To check: `diff -rq --strip-trailing-cr` against a checkout of tag `v2.5.3`.
 | `libslic3r-sources.cmake` | list of the core files that are built |
 | `stubs/` | replacements for removed dependencies (MD5 instead of OpenSSL, import formats without a library) |
 | `cli/minislicer.cpp` | command-line program: load a model, place it on the bed, slice, write G-code |
-| `cli/cli_config.cpp` | assembly of the settings as in Orca's command line (`CLI::run`) |
+| `cli/cli_config.cpp` | assembly of the settings as in Orca's command line (`CLI::run`), also for several filaments and heads |
+| `cli/plate.cpp` | parts and prime tower on the plate, as in Orca's command line and `PartPlate.cpp` |
 | `deps/build-deps.sh` | builds the third-party libraries (versions as in Orca 2.5.3) for `native` or `wasm` |
-| `profiles/` | list of the bundled profiles; `make-bundle.py` turns it into the small profile bundle |
+| `profiles/` | list of the bundled profiles; `make-bundle.py` turns it into the small profile bundle; `multi.json` (written by `gen-multi.py`): the printers with several heads |
 | `mathlib/` | correctly rounded math functions (CORE-MATH, MIT), so that Mac and WebAssembly compute the same |
 | `wasm/fma-launcher.py` | compiler wrapper for WebAssembly: FMA as on arm64 (see below) |
 | `stubs/wasm`, `stubs/wasm-neon` | WebAssembly only: Boost.Interval without rounding control, NEON instructions for Eigen via SIMDe |

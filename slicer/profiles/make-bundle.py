@@ -3,7 +3,8 @@
 inherit or include, into a small profile tree of the same layout (vendor manifest + files).
 Orca's own resolver (PresetBundle) then loads only these instead of the whole vendor.
 usage: make-bundle.py ORCA_PROFILES_DIR OUT_DIR [presets.txt] [--pack PACK.json]
---pack also writes the tree as one JSON file for the browser: {"index": {preset name: path}, "files": {path: text}}"""
+--pack also writes the tree as one JSON file for the browser: {"index": {preset name: path}, "files": {path: text},
+"multi": [printers with several heads, see gen-multi.py]}"""
 import json, os, shutil, sys
 
 argv = sys.argv[1:]
@@ -12,7 +13,7 @@ if '--pack' in argv:
     i = argv.index('--pack'); pack = argv[i + 1]; del argv[i:i + 2]
 src, out = argv[0], argv[1]
 listfile = argv[2] if len(argv) > 2 else os.path.join(os.path.dirname(__file__), 'presets.txt')
-VENDORS = ['Prusa', 'Voron', 'OrcaFilamentLibrary']
+VENDORS = ['Prusa', 'Voron', 'Snapmaker', 'OrcaFilamentLibrary']
 LISTS = ['machine_model_list', 'process_list', 'filament_list', 'machine_list']
 
 manifest, index = {}, {}
@@ -43,6 +44,9 @@ def lookup(name, prefer):
     raise SystemExit('preset not found: ' + name)
 
 wanted = [l.split('|', 1)[1].strip() for l in open(listfile) if '|' in l and not l.startswith('#')]
+# Printers with several heads (multi.json, written by gen-multi.py): all their profiles
+multi = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'multi.json')))
+wanted += [n for m in multi for n in [m['machine'], *m['processes'], *m['filaments']]]
 keep, todo = set(), [(lookup(n, 'Prusa'), n) for n in wanted]
 while todo:
     v, n = todo.pop()
@@ -68,7 +72,7 @@ for v in VENDORS:
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, v + '.json'), 'w') as f:
         json.dump(m, f, indent=4)
-print(f'{len(keep)} presets:', ', '.join(sorted(f'{v}:{n}' for v, n in keep if v != 'Prusa')) or '(none from the library)')
+print(f'{len(keep)} presets:', ', '.join(sorted(f'{v}:{n}' for v, n in keep if v == 'OrcaFilamentLibrary')) or '(none from the library)')
 
 if pack:
     files, index = {}, {}
@@ -80,5 +84,5 @@ if pack:
         if v == 'Prusa' or n not in index:
             index[n] = rel
     with open(pack, 'w') as f:
-        json.dump({'index': index, 'files': files}, f, separators=(',', ':'))
+        json.dump({'index': index, 'files': files, 'multi': multi}, f, separators=(',', ':'))
     print('pack:', pack, os.path.getsize(pack), 'bytes')

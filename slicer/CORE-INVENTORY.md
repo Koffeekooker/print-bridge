@@ -22,7 +22,8 @@ Legend: **same** = present and compared in tests · **missing** = file not in ke
 | SLA / resin (28 of 34 SLA files, 69 config keys: pad_*, hollowing_*, exposure_*, display_*, support_pillar_* …) | yes | missing | – | out of scope (FFF printers only); all 69 unused keys are SLA |
 | CAD, CSG mesh, TextureBake, TextureToColor, Measure, Emboss, CutSurface, Orient, MeshBoolean, OpenVDB | yes | missing | – | editor functions, not slicing |
 | Importers (STEP, 3MF/Assimp, SL1, SVG, DRC, ModelIO) | yes | missing | – | the app loads STL only |
-| Zipper, Timer, TryCatchSignal, FlushVolCalc, ExtrusionSimulator | yes | missing | – | flush volumes matter only for multi-material (to be checked for INDX, block 6) |
+| FlushVolCalc | yes | yes (since v29) | – | flush volumes between the filaments of a printer with several heads |
+| Zipper, Timer, TryCatchSignal, ExtrusionSimulator | yes | missing | – | not needed for slicing |
 
 Numbers: Orca `libslic3r` 609 files, kernel 439 (170 missing, groups above); all 186 `.cpp` files of the kernel are in `libslic3r-sources.cmake`.
 Of 999 PrintConfig keys, 889 are used in Orca and 820 in the kernel; the 69 only Orca uses are exactly the SLA keys. No FFF setting is lost by this static view.

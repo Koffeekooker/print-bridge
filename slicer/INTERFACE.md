@@ -12,8 +12,8 @@ Check the version of the sources: `minislicer --version` prints `minislicer 2.5.
 
 | In | Out |
 |---|---|
-| one binary STL (one object, placed on the bed with its bounding box centred) | G-code file |
-| printer, process and filament profile as JSON (Orca system profiles) | Orca's usual settings block and statistics comments at the end of the G-code |
+| one binary STL (placed on the bed like Orca's `--arrange 1`), or one 3MF with several parts and colours | G-code file |
+| printer, process and filament profile as JSON (Orca system profiles); one filament per head for a printer with several heads | Orca's usual settings block and statistics comments at the end of the G-code |
 | `key=value` overrides (Orca parameter names) | optional thumbnails inside the G-code (from raw RGBA files) |
 
 The kernel contains no network code (no curl, HTTP or network agent in its sources) and opens no connection. Orca's logic is unchanged; the same inputs give the same G-code as OrcaSlicer 2.5.3
@@ -23,19 +23,25 @@ within the tolerance of `tests/tolerance.py` (see `tests/` and `CORE-INVENTORY.m
 
 ```
 minislicer --version
-minislicer --printer P.json --process Q.json --filament F.json
-           [--set key=value ...] [--threads N] [--thumbnails DIR] [--loglevel N]
-           -o OUT.gcode MODEL.stl
+minislicer --printer P.json --process Q.json --filament F.json [--filament F2.json ...]
+           [--filament-id N] [--arrange 0|1|2] [--set key=value ...] [--threads N] [--thumbnails DIR] [--loglevel N]
+           -o OUT.gcode MODEL.stl|MODEL.3mf
 minislicer --config-from-gcode FILE.gcode -o OUT.gcode MODEL.stl     (test mode: the final settings of an Orca G-code)
 ```
 
 - `--set` can be given many times and is applied last, after the three profiles. Values use Orca's names, for example
   `sparse_infill_pattern=gyroid`, `enable_support=1`, `brim_type=outer_only`. An unknown name or value ends with `error: Invalid value …`.
+- Several heads (Snapmaker U1, CORE One INDX): one `--filament` per head, `--set filament_colour=#111111;#D81B60;…`, for an STL
+  `--filament-id N` (head, from 1). A 3MF has to be prepared first: colours mapped to heads, settings of another printer removed,
+  see `src/prepare-3mf.js` in the STL Viewer repository and `server/multicolor.py`.
+- `--arrange` (3MF): `1` arrange the parts (default), `0` keep the layout of the file, `2` keep it unless parts and prime tower
+  collide, then arrange (`rearranged` on stderr). Tower weight: `tower_g <grams>` on stderr.
 - `--threads N` limits the worker threads (0 = all).
 - `--thumbnails DIR`: files named `<width>x<height>.rgba` (raw RGBA, rows bottom-up); one picture per file goes into the G-code.
 - Progress goes to stderr as `<percent>% <text>`; the last line is `done in <seconds> s`.
 
-Exit codes: `0` ready, `1` error (message `error: …` on stderr), `2` wrong arguments (usage text), `3` canceled.
+Exit codes: `0` ready, `1` error (message `error: …` on stderr), `2` wrong arguments (usage text), `3` canceled,
+`4` parts and prime tower collide.
 
 Profiles are the JSON files of OrcaSlicer's `resources/profiles` after flattening `inherits`; `slicer/web` builds the bundle
 (`vendor/slicer/profiles.json`) that the app uses.
@@ -50,11 +56,12 @@ and ends with `onDone(rc)`; `M._minislicer_cancel()` stops it (`rc` 3). One job 
 `web/minislicer-client.js` hides this behind two functions:
 
 ```js
-const r = await slice({ stl, name, settings, thumbnails, threads, onProgress });
+const r = await slice({ stl, name, settings, thumbnails, threads, multi, onProgress });
 // stl: ArrayBuffer of a binary STL; name: file name (Orca labels the object with it)
 // settings: the phone settings, see slicer-settings.js (printer, process, filament, walls, infill, pattern, brim, supports, …)
 // thumbnails: [{ w, h, rgba }]; onProgress(percent, text)
 // r = { gcode: Uint8Array, stats: { time, filamentMm, filamentG, layers, bedFirst, bedOther, nozzleFirst, nozzleOther }, seconds }
+// multi: a printer with several heads, see the top of minislicer-client.js; then r has towerG and rearranged, too
 cancelSlice();   // the running slice() rejects with an error that has .canceled = true
 ```
 
@@ -70,7 +77,10 @@ the estimate exceeds 45 % of `navigator.deviceMemory` (`src/mem-warning.js` in t
 
 ## Limits
 
-- One object per job, STL only, FFF printers only (no resin, no multi-material; see `CORE-INVENTORY.md` for what is missing).
-- Known differences from OrcaSlicer 2.5.3: `tests/expect.txt` (fuzzy skin is random in Orca itself; rounding in
-  support paths in the WebAssembly build).
+- One STL or one 3MF (one plate) per job, FFF printers only (no resin; see `CORE-INVENTORY.md` for what is missing).
+- Several heads with a filament each; filament changers on one nozzle (AMS, MMU) are not tested.
+- A 3MF of 70 MB of XML with organic supports on 8 heads needed 3.6 GB, a six-part plate with prime tower 2.6 GB (25 Dec 2026).
+- Known differences from OrcaSlicer 2.5.3: fuzzy skin is random in Orca itself (`tests/expect.txt`). Apart from that single
+  lines differ in the last digit (0.001 mm, 0.00001 in E): 19 of 13.5 million lines in 23 jobs for printers with several
+  heads (25 Dec 2026). The native and the WebAssembly build give identical G-code.
 - License: OrcaSlicer is AGPL-3.0; whoever publishes the kernel passes on the licence and the source.
