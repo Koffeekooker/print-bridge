@@ -42,7 +42,7 @@ import printers
 import thumbnails
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.4"
+VERSION = "1.5"
 
 # ======================================================================
 #  Configuration
@@ -184,6 +184,7 @@ def printer_info(wanted: list[dict]) -> list[dict]:
                 return None
         entry["shells"] = {n: v for n in procs if (v := shells(n))}
         entry["heads"] = head_count(merged)
+        entry["bed_type"] = p.get("bed_type") or merged.get("default_bed_type") or "High Temp Plate"
         if entry["heads"] > 1:
             entry["filament_types"] = {f: first_value(PROFILES.merged(PROFILES.find(f, vendor)).get("filament_type")) for f in fils}
             proc = PROFILES.find(entry["default_process"] or "", vendor)
@@ -482,6 +483,9 @@ def parse_multi(text: str, machine: dict, vendor: str) -> dict | None:
 
 PATH_CONFLICT = (155, -101)        # CLI_GCODE_PATH_CONFLICTS (-101, as an exit code 155): part and tower collide
 
+PARTLY_INSIDE = (204, -52)         # CLI_OBJECTS_PARTLY_INSIDE
+TOO_MANY = "Die Teile passen nicht auf eine Platte. Bitte weniger Teile auf die Platte legen."
+
 
 async def run_orca(cmd: list[str], work: Path) -> tuple[int, str]:
     proc = await asyncio.create_subprocess_exec(
@@ -584,7 +588,7 @@ async def slice_model(
     started = time.time()
     async with SLICE_LOCK:
         code, log_text = await run_orca(cmd, work)
-        if code in PATH_CONFLICT and not arrange:
+        if not arrange and (code in PATH_CONFLICT or (code != 0 and "Prime tower" in log_text)):
             # the layout of the file leaves no room for the prime tower: let Orca arrange
             arrange = True
             cmd[cmd.index("--arrange") + 1] = "1"
@@ -596,7 +600,12 @@ async def slice_model(
         tail = "\n".join(l for l in log_text.splitlines() if l.strip())[-1500:]
         if code in PATH_CONFLICT and heads and heads["tower"]:
             raise HTTPException(422, "Modell und Reinigungsturm stoßen zusammen. Bitte weniger Teile auf die Platte legen oder den Turm ausschalten.")
+        if code in PARTLY_INSIDE and arrange and colours:
+            raise HTTPException(422, TOO_MANY)
         raise HTTPException(422, f"Orca-Fehler (Code {code}):\n{tail}")
+
+    if len(gcodes) > 1:         # Orca puts what does not fit on a second plate
+        raise HTTPException(422, TOO_MANY)
 
     # Rename to something readable on the printer display
     src = gcodes[0]

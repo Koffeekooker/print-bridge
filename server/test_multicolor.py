@@ -146,6 +146,18 @@ async def main():
     res, g = await cut(f.read_bytes(), "Paar.3mf", u1, {"heads": heads, "map": {"1": 1, "2": 2}, "tower": True})
     ck(res["rearranged"] and res["tower_g"] > 0, "Turm und Modell am selben Platz: neu angeordnet", res)
 
+    # the INDX bed ends before Orca's default place for the tower
+    make_3mf(f, items=((60, 60), (100, 100)))
+    pair = {"heads": [H(i4["default_filament"], c) for c in ("#000000", "#C62828", "#FFFFFF", "#00FF00")], "map": {"1": 1, "2": 2}, "tower": True}
+    res, g = await cut(f.read_bytes(), "Paar.3mf", i4, pair)
+    ck(res["rearranged"] and res["tower_g"] > 0, "INDX, zwei Teile mit Turm: neu angeordnet", res)
+    make_3mf(f, items=[(20 + 10 * i, 20) for i in range(400)])
+    try:
+        await cut(f.read_bytes(), "Viele.3mf", i4, {**pair, "tower": False}); many = "nicht abgelehnt"
+    except S.HTTPException as e:
+        many = "" if "passen nicht" in str(e.detail) else str(e.detail)
+    ck(not many, "mehr Teile als auf die Platte passen: abgelehnt", many)
+
     # supports on a head of their own, a rotated tower gives overhangs
     q = [0.5, 0, 0, 0.75 ** 0.5]
     res, g = await cut(two, "Test.3mf", u1, {"heads": heads4, "map": {"1": 1, "2": 2}, "tower": True, "rotation": q, "support_head": 4},
