@@ -15,7 +15,7 @@ What is checked (each line OK / FEHLER, exit code = number of failures):
 
 usage: slicer/web/app-test.sh [MODEL.stl]   (the .sh sets up the Python environment once)
 """
-import asyncio, http.server, json, os, re, socket, subprocess, sys, tempfile, threading, time
+import asyncio, http.server, json, os, re, socket, struct, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]                  # print-bridge
@@ -900,6 +900,64 @@ async def main():
                 await page.reload(); await page.wait_for_timeout(1500)
             await load_model()
             await open_print()
+
+            # version 33: simplify flat areas (a finely divided box), undo
+            def grid_stl(path, n=40, s=20.0, noise=0.0):
+                v = [(0,0,0),(s,0,0),(s,s,0),(0,s,0),(0,0,s),(s,0,s),(s,s,s),(0,s,s)]
+                tris = []
+                for f in [(0,3,2,1),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)]:
+                    a, b, c, d = (v[i] for i in f)
+                    at = lambda i, j: tuple(a[k] + (b[k]-a[k])*i/n + (d[k]-a[k])*j/n for k in range(3))
+                    for i in range(n):
+                        for j in range(n):
+                            tris += [(at(i,j), at(i+1,j), at(i+1,j+1)), (at(i,j), at(i+1,j+1), at(i,j+1))]
+                if noise:      # roughen every corner a little, the same way in every triangle
+                    bump = lambda p: tuple(c + noise * ((hash((tuple(round(x, 3) for x in p), k)) % 1000) / 1000 - 0.5) for k, c in enumerate(p))
+                    tris = [tuple(bump(p) for p in t) for t in tris]
+                out = bytearray(80) + struct.pack('<I', len(tris))
+                for t in tris:
+                    out += struct.pack('<12fH', 0, 0, 0, *t[0], *t[1], *t[2], 0)
+                path.write_bytes(out)
+            grid = tmp / 'grid.stl'
+            grid_stl(grid)
+            await page.set_input_files('#fileInput', str(grid))
+            await page.wait_for_timeout(500)
+            if await page.evaluate("!!document.querySelector('#dlgButtons [data-id=\\'discard\\']')?.offsetParent"):
+                await page.click('#dlgButtons [data-id="discard"]')
+            await page.wait_for_function("document.querySelector('#fileName').textContent.includes('grid')")
+            await page.wait_for_timeout(1500)
+            await page.evaluate("document.querySelector('#btnSimplify').click()")
+            await page.wait_for_function("document.querySelector('#btnUnsimplify').style.display === ''", timeout=60000)
+            text = await page.evaluate("document.querySelector('#toast').textContent")
+            check(re.sub(r'\D', '', text) == '1920012', 'Flächen vereinfachen: 19 200 Dreiecke werden 12', text)
+            await page.evaluate("document.querySelector('#btnUnsimplify').click()")
+            await page.wait_for_timeout(500)
+            await page.evaluate("document.querySelector('#btnSimplify').click()")
+            await page.wait_for_function("document.querySelector('#toast').textContent.includes('12')", timeout=60000)
+            text = await page.evaluate("document.querySelector('#toast').textContent")
+            check(re.sub(r'\D', '', text) == '1920012', 'Rückgängig stellt die Dreiecke wieder her', text)
+            def tris(text): return int(re.sub(r'\D', '', text.split('→')[1]))
+            grid_stl(grid, noise=0.004)
+            await page.set_input_files('#fileInput', str(grid))
+            await page.wait_for_timeout(500)
+            if await page.evaluate("!!document.querySelector('#dlgButtons [data-id=\\'discard\\']')?.offsetParent"):
+                await page.click('#dlgButtons [data-id="discard"]')
+            await page.wait_for_timeout(1500)
+            counts = []
+            for step in (0, 3, 0):
+                await page.evaluate(f"(() => {{ const r = document.querySelector('#simplifyRange'); r.value = {step}; r.oninput({{ target: r }}); document.querySelector('#toast').textContent = ''; document.querySelector('#btnSimplify').click(); }})()")
+                await page.wait_for_function("document.querySelector('#toast').textContent !== ''", timeout=60000)
+                text = await page.evaluate("document.querySelector('#toast').textContent")
+                counts.append(tris(text) if '→' in text else 19200)
+            check(counts[1] < counts[0] / 5 and counts[2] == counts[0], 'Regler: größere Abweichung vereinfacht stärker, zurück wie vorher', counts)
+            if os.environ.get('SHOT'):
+                await page.evaluate("document.querySelector('#bannerClose').click(); document.querySelector('#bCheck')?.click()")
+                await page.wait_for_timeout(300)
+                if not await page.is_visible('#btnSimplify'):
+                    await page.evaluate("document.querySelector('#sheetCheck').classList.add('open')")
+                await page.wait_for_timeout(500)
+                await page.screenshot(path=os.environ['SHOT'].replace('.png', '-flaechen.png'))
+                await page.evaluate("document.querySelector('#sheetCheck').classList.remove('open')")
 
             # 7. offline: web server stopped, the app comes from the service worker
             web.shutdown()

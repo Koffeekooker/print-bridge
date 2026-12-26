@@ -323,6 +323,10 @@
     </div>
     <div class="pane" data-pane="mesh">
       <div class="row"><button class="chip" id="tglErrors">Markieren</button><button class="chip" id="btnRepair">Reparieren</button></div>
+      <div class="row"><button class="chip" id="btnSimplify">Flächen vereinfachen</button><button class="chip" id="btnUnsimplify" style="display:none">↶ Rückgängig</button></div>
+      <div class="row"><span class="lbl">Abweichung</span><b id="simplifyVal" style="margin-left:auto">0,001 mm</b></div>
+      <input type="range" id="simplifyRange" min="0" max="6" step="1" value="0">
+      <p class="hint">Erlaubte Abweichung beim Vereinfachen. Kleine Werte fassen nur wirklich ebene Flächen zusammen, größere auch fast ebene.</p>
       <p class="hint"><b id="meshInfo"></b></p>
       <p class="hint"><span style="color:#ff2d2d">■</span> Loch (offene Kante) ·
         <span style="color:#ff3df5">■</span> non-manifold ·
